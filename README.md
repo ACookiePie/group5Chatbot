@@ -1,8 +1,10 @@
 # group5Chatbot
 
-生产实习小组项目 · AI 对话网页应用（脚手架阶段）。
+生产实习 · 小组项目（6 人）— 支持多用户的 AI 对话网页应用。
 
-> 当前状态：前后端脚手架已初始化，**业务代码尚未开始**。本文档只描述仓库现有内容，规划中的功能以后续提交为准。
+规划包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置）与**后台**（用户管理、使用统计、权限管理）。AI 能力经 Dify 平台接入。
+
+> 当前状态：**脚手架阶段**。仓库只有前后端工程骨架，业务功能尚未实现；标注「规划」的内容尚未落地。
 
 ## 技术栈（按仓库实际依赖）
 
@@ -10,12 +12,11 @@
 
 | 项 | 版本 / 说明 |
 | --- | --- |
-| Vue | ^3.5.47 |
+| Vue | ^3.5.47（JavaScript，非 TypeScript） |
 | Vue Router | ^5.6.1（`src/router/index.js`，当前 `routes` 为空） |
 | 构建 | Vite ^8.4.2 + `@vitejs/plugin-vue` ^6.1.1 |
 | 开发插件 | `vite-plugin-vue-devtools` ^8.2.1 |
-| 语言 | JavaScript（非 TypeScript） |
-| Node 要求 | `^22.18.0 \|\| >=24.12.0` |
+| Node | `^22.18.0 \|\| >=24.12.0` |
 
 ### 后端 `chatbot/`
 
@@ -24,13 +25,15 @@
 | Spring Boot | 4.2.1（parent） |
 | Java | 17 |
 | Web | `spring-boot-starter-webmvc` |
-| ORM | MyBatis-Plus `mybatis-plus-spring-boot4-starter` 3.5.19 |
-| 数据库驱动 | `mysql-connector-j`（runtime） |
-| AI | `dify-spring-boot-starter`（BOM `dify-bom` 2.3.3） |
+| ORM | MyBatis-Plus 3.5.19（`mybatis-plus-spring-boot4-starter`） |
+| 数据库 | MySQL（`mysql-connector-j`，runtime） |
+| AI | Dify Spring Boot Starter（`dify-bom` 2.3.3） |
 | 其他 | Lombok、`spring-boot-devtools` |
 | 测试 | `spring-boot-starter-webmvc-test` |
 
 ## 仓库结构
+
+当前实际文件：
 
 ```text
 group5Chatbot/
@@ -42,7 +45,7 @@ group5Chatbot/
 │   ├── jsconfig.json
 │   ├── vite.config.js            # @ 别名指向 src
 │   └── src/
-│       ├── main.js               # 挂载 App + router
+│       ├── main.js
 │       ├── App.vue               # 仍为 Vue 默认模板页
 │       └── router/index.js       # createWebHistory，routes: []
 └── chatbot/
@@ -58,7 +61,24 @@ group5Chatbot/
             └── ChatbotApplicationTests.java
 ```
 
-## 本地运行
+模块规划（待实现）：
+
+```text
+frontend/src/
+├── api/        # 请求封装
+├── stores/     # 状态管理
+├── views/      # auth / chat / settings / admin
+└── components/
+
+chatbot/src/main/java/.../chatbot/
+├── auth/ user/ chat/ llm/ upload/ settings/ stats/ common/
+
+docs/
+├── api.md      # 接口契约
+└── db.md       # 表结构说明
+```
+
+## 快速开始
 
 ### 前端
 
@@ -79,17 +99,36 @@ cd chatbot
 
 测试：`./mvnw test`。
 
-注意：`application.yaml` 目前只配置了应用名，未配置 MySQL 数据源；接入数据库前需补充数据源（及 Dify 相关配置）。
+注意：`application.yaml` 目前只配置了应用名，数据源（MySQL）与 Dify 配置待补充。
+
+## 功能规划
+
+### 前台
+
+- 登录 / 注册（JWT）
+- AI 对话：新建 / 切换会话、流式输出、停止生成、重新生成、复制
+- 会话管理：列表、重命名、删除（逻辑删除）、搜索（拓展）
+- 图片上传与多模态消息
+- 个人中心：昵称 / 密码 / 头像 / 用量
+- 系统设置：主题、默认模型
+
+### 后台
+
+- 用户管理：搜索、启用 / 禁用、重置密码、角色设置
+- 使用统计：用户 / 会话 / 消息数、Token 用量、每日趋势
+- 权限管理：`admin` / `user` 角色隔离
+- 平台配置：默认模型、注册开关
 
 ## 当前已知情况
 
 - 前端无 Pinia、Element Plus、axios 等业务依赖，`App.vue` 为模板默认页，无路由与页面。
 - 后端只有启动类和空的 `contextLoads` 测试，无接口、实体、数据源配置。
-- 仓库暂无 `.gitignore`、`docker-compose.yml`、`docs/`。
+- 仓库尚无 `.gitignore`、`docs/`、`application-local.yml`。
 
 ## 协作约定
 
 1. 分支 — `main` 保护；功能分支命名 `feat/<模块>`（如 `feat/backend-chat`），完成后提 PR，至少 1 人 review 后合并
 2. 提交 — Conventional Commits：`feat:` `fix:` `docs:` `refactor:` `chore:`
 3. 提交粒度 — 小而完整，提交信息写清做了什么
-4. 敏感信息 — 不提交 API Key、`.env` 等；提交前先补好 `.gitignore`
+4. 敏感信息 — 不提交 API Key、数据库口令、`.env`、`application-local.yml`；提交前先补好 `.gitignore`，只提交 `.example` 模板
+5. 接口优先 — 接口契约先定（`docs/api.md`），前端可用 mock 并行开发
