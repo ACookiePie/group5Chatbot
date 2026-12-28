@@ -33,6 +33,34 @@
 
 认证（Spring Security + JWT）与 SSE 流式的依赖尚未引入。
 
+## AI 接入（Spring AI，推荐配置）
+
+推荐引入 **Spring AI 2.1.1**（`spring-ai-bom`）：要求 Java 17+ 与 Spring Boot 4.2.x，与当前 Spring Boot 4.2.1 匹配；默认按 OpenAI 兼容协议接入（可接 OpenAI、DeepSeek、通义千问等兼容端点）。当前 `pom.xml` 尚未加入，写法如下：
+
+```xml
+<!-- chatbot/pom.xml：新增 dependencyManagement（若已有则合并） -->
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-bom</artifactId>
+            <version>2.1.1</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<!-- chatbot/pom.xml：在 <dependencies> 中追加 -->
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-model-openai</artifactId>
+</dependency>
+```
+
+- 换供应商只换 starter，版本由 BOM 管理（如 `spring-ai-starter-model-ollama` 接本地 Ollama、`spring-ai-starter-model-anthropic` 等）
+- 配置放 `application-local.yml`（不入库）：`spring.ai.openai.api-key`、`spring.ai.openai.base-url`、`spring.ai.openai.chat.options.model`
+
 ## 仓库结构
 
 当前实际文件：
