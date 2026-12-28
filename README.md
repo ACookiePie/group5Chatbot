@@ -2,7 +2,7 @@
 
 生产实习 · 小组项目（6 人）— 支持多用户的 AI 对话网页应用。
 
-规划包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置）与**后台**（用户管理、使用统计、权限管理）。AI 接入规划经 Dify 平台（依赖尚未引入，接入方式待定）。
+规划包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置）与**后台**（用户管理、使用统计、权限管理）。AI 能力规划通过 Spring AI 接入大模型（依赖尚未引入）。
 
 > 当前状态：**脚手架阶段**。仓库只有前后端工程骨架，业务功能尚未实现；标注「规划」的内容尚未落地。
 
@@ -27,10 +27,11 @@
 | Web | `spring-boot-starter-webmvc` |
 | ORM | MyBatis-Plus 3.5.19（`mybatis-plus-spring-boot4-starter`） |
 | 数据库 | MySQL（`mysql-connector-j`，runtime） |
+| AI 接入（规划） | Spring AI（`spring-ai-bom` 2.1.1，要求 Java 17+ / Spring Boot 4.2.x；依赖尚未引入） |
 | 其他 | Lombok、`spring-boot-devtools` |
 | 测试 | `spring-boot-starter-webmvc-test` |
 
-认证（Spring Security + JWT）、SSE 流式与 AI 接入（Dify 或直连模型 API）的依赖尚未引入。
+认证（Spring Security + JWT）与 SSE 流式的依赖尚未引入。
 
 ## 仓库结构
 
