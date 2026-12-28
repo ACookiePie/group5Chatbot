@@ -14,6 +14,7 @@
 | --- | --- |
 | Vue | ^3.5.47（JavaScript，非 TypeScript） |
 | Vue Router | ^5.6.1（`src/router/index.js`，当前 `routes` 为空） |
+| UI 组件库（规划） | Element Plus ^2.14.10（图标 `@element-plus/icons-vue` ^2.3.2） |
 | 构建 | Vite ^8.4.2 + `@vitejs/plugin-vue` ^6.1.1 |
 | 开发插件 | `vite-plugin-vue-devtools` ^8.2.1 |
 | Node | `^22.18.0 \|\| >=24.12.0` |
@@ -129,7 +130,7 @@ cd chatbot
 
 ## 当前已知情况
 
-- 前端无 Pinia、Element Plus、axios 等业务依赖，`App.vue` 为模板默认页，无路由与页面。
+- 前端目前只有 Vue / Vue Router / Vite 骨架依赖（Element Plus、Pinia、axios 等规划引入），`App.vue` 为模板默认页，无路由与页面。
 - 后端只有启动类和空的 `contextLoads` 测试，无接口、实体、数据源配置。
 - 仓库已有 `frontend/.gitignore`、`chatbot/.gitignore`、`.github/CODEOWNERS` 与 `docs/项目方案与需求文档.md`；尚无 `docs/api.md`、`docs/db.md`、`application-local.yml` 与 `.example` 配置模板。
 
