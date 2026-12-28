@@ -42,6 +42,8 @@ group5Chatbot/
 ├── .github/
 │   └── CODEOWNERS            # 默认审批人 @ACookiePie
 ├── README.md
+├── docs/
+│   └── 项目方案与需求文档.md
 ├── frontend/
 │   ├── .gitignore
 │   ├── README.md
@@ -129,11 +131,11 @@ cd chatbot
 
 - 前端无 Pinia、Element Plus、axios 等业务依赖，`App.vue` 为模板默认页，无路由与页面。
 - 后端只有启动类和空的 `contextLoads` 测试，无接口、实体、数据源配置。
-- 仓库已有 `frontend/.gitignore`、`chatbot/.gitignore` 与 `.github/CODEOWNERS`；尚无 `docs/`、`application-local.yml` 与 `.example` 配置模板。
+- 仓库已有 `frontend/.gitignore`、`chatbot/.gitignore`、`.github/CODEOWNERS` 与 `docs/项目方案与需求文档.md`；尚无 `docs/api.md`、`docs/db.md`、`application-local.yml` 与 `.example` 配置模板。
 
 ## 协作约定
 
-1. 分支 — `main` 保护；功能分支命名 `feat/<模块>`（如 `feat/backend-chat`），完成后提 PR；`.github/CODEOWNERS` 指定 @ACookiePie 为默认审批人，至少 1 人 review 后合并
+1. 分支 — `main` 保护；**所有更改（代码 / 文档 / 配置）必须走 PR 合入 `main`，禁止直接推 `main`**；功能分支命名 `feat/<模块>`（如 `feat/backend-chat`）、`docs/<主题>` 等，完成后提 PR；`.github/CODEOWNERS` 指定 @ACookiePie 为默认审批人，至少 1 人 review 后合并
 2. 提交 — Conventional Commits：`feat:` `fix:` `docs:` `refactor:` `chore:`
 3. 提交粒度 — 小而完整，提交信息写清做了什么
 4. 敏感信息 — 不提交 API Key、数据库口令、`.env`、`application-local.yml`；提交前先补好 `.gitignore`，只提交 `.example` 模板
