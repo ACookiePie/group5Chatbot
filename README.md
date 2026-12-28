@@ -2,7 +2,7 @@
 
 生产实习 · 小组项目（6 人）— 支持多用户的 AI 对话网页应用。
 
-规划包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置）与**后台**（用户管理、使用统计、权限管理）。AI 能力经 Dify 平台接入。
+规划包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置）与**后台**（用户管理、使用统计、权限管理）。AI 能力规划通过 Spring AI 接入大模型（依赖尚未引入）。
 
 > 当前状态：**脚手架阶段**。仓库只有前后端工程骨架，业务功能尚未实现；标注「规划」的内容尚未落地。
 
@@ -14,6 +14,7 @@
 | --- | --- |
 | Vue | ^3.5.47（JavaScript，非 TypeScript） |
 | Vue Router | ^5.6.1（`src/router/index.js`，当前 `routes` 为空） |
+| UI 组件库（规划） | Element Plus ^2.14.10（图标 `@element-plus/icons-vue` ^2.3.2） |
 | 构建 | Vite ^8.4.2 + `@vitejs/plugin-vue` ^6.1.1 |
 | 开发插件 | `vite-plugin-vue-devtools` ^8.2.1 |
 | Node | `^22.18.0 \|\| >=24.12.0` |
@@ -27,9 +28,11 @@
 | Web | `spring-boot-starter-webmvc` |
 | ORM | MyBatis-Plus 3.5.19（`mybatis-plus-spring-boot4-starter`） |
 | 数据库 | MySQL（`mysql-connector-j`，runtime） |
-| AI | Dify Spring Boot Starter（`dify-bom` 2.3.3） |
+| AI 接入（规划） | Spring AI（`spring-ai-bom` 2.1.1，要求 Java 17+ / Spring Boot 4.2.x；依赖尚未引入） |
 | 其他 | Lombok、`spring-boot-devtools` |
 | 测试 | `spring-boot-starter-webmvc-test` |
+
+认证（Spring Security + JWT）与 SSE 流式的依赖尚未引入。
 
 ## 仓库结构
 
@@ -37,8 +40,13 @@
 
 ```text
 group5Chatbot/
+├── .github/
+│   └── CODEOWNERS            # 默认审批人 @ACookiePie
 ├── README.md
+├── docs/
+│   └── 项目方案与需求文档.md
 ├── frontend/
+│   ├── .gitignore
 │   ├── README.md
 │   ├── index.html
 │   ├── package.json
@@ -49,6 +57,7 @@ group5Chatbot/
 │       ├── App.vue               # 仍为 Vue 默认模板页
 │       └── router/index.js       # createWebHistory，routes: []
 └── chatbot/
+    ├── .gitignore
     ├── pom.xml
     ├── mvnw
     ├── mvnw.cmd
@@ -99,7 +108,7 @@ cd chatbot
 
 测试：`./mvnw test`。
 
-注意：`application.yaml` 目前只配置了应用名，数据源（MySQL）与 Dify 配置待补充。
+注意：`application.yaml` 目前只配置了应用名，数据源（MySQL）与 AI 接入配置待补充；本地配置放 `application-local.yml`（不入库）。
 
 ## 功能规划
 
@@ -121,13 +130,13 @@ cd chatbot
 
 ## 当前已知情况
 
-- 前端无 Pinia、Element Plus、axios 等业务依赖，`App.vue` 为模板默认页，无路由与页面。
+- 前端目前只有 Vue / Vue Router / Vite 骨架依赖（Element Plus、Pinia、axios 等规划引入），`App.vue` 为模板默认页，无路由与页面。
 - 后端只有启动类和空的 `contextLoads` 测试，无接口、实体、数据源配置。
-- 仓库尚无 `.gitignore`、`docs/`、`application-local.yml`。
+- 仓库已有 `frontend/.gitignore`、`chatbot/.gitignore`、`.github/CODEOWNERS` 与 `docs/项目方案与需求文档.md`；尚无 `docs/api.md`、`docs/db.md`、`application-local.yml` 与 `.example` 配置模板。
 
 ## 协作约定
 
-1. 分支 — `main` 保护；功能分支命名 `feat/<模块>`（如 `feat/backend-chat`），完成后提 PR，至少 1 人 review 后合并
+1. 分支 — `main` 保护；**所有更改（代码 / 文档 / 配置）必须走 PR 合入 `main`，禁止直接推 `main`**；功能分支命名 `feat/<模块>`（如 `feat/backend-chat`）、`docs/<主题>` 等，完成后提 PR；`.github/CODEOWNERS` 指定 @ACookiePie 为默认审批人，至少 1 人 review 后合并
 2. 提交 — Conventional Commits：`feat:` `fix:` `docs:` `refactor:` `chore:`
 3. 提交粒度 — 小而完整，提交信息写清做了什么
 4. 敏感信息 — 不提交 API Key、数据库口令、`.env`、`application-local.yml`；提交前先补好 `.gitignore`，只提交 `.example` 模板
