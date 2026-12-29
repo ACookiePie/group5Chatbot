@@ -356,9 +356,8 @@ public class ChatRunService {
                     if (plan.anchorMessageId() == null) {
                         throw new BizException(ErrorCode.BAD_REQUEST, "缺少要编辑的用户消息");
                     }
-                    messageService.updateUserMessage(plan.sessionId(), plan.userId(), plan.anchorMessageId(),
-                            plan.content(), plan.model(), plan.imageUrls());
-                    messageService.supersedeFrom(plan.sessionId(), plan.anchorMessageId());
+                    messageService.updateUserMessageAndSupersede(plan.sessionId(), plan.userId(),
+                            plan.anchorMessageId(), plan.content(), plan.model(), plan.imageUrls());
                     this.userMessageId = plan.anchorMessageId();
                 } else {
                     throw new BizException(ErrorCode.BAD_REQUEST, "不支持的对话模式");
