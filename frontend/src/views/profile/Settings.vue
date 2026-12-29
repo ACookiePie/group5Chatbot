@@ -5,7 +5,7 @@ import { Search, Plus, Setting, ArrowRight } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import ModelSelector from "@/components/ModelSelector.vue";
 import request from "@/api/request";
-import { applyTheme } from "@/stores/settings";
+import { fetchSettings, saveSettings } from "@/stores/theme";
 
 const data = ref(),
   models = ref([]),
@@ -37,13 +37,13 @@ const visible = computed(() =>
 function show(settings) {
   for (const s of settings.services) s.models ??= s.model ? [s.model] : [];
   data.value = settings;
-  applyTheme(settings.theme);
+
 }
 async function load() {
   failed.value = false;
   try {
     const [settings, catalog] = await Promise.all([
-      request.get("/settings"),
+      fetchSettings(),
       request.get("/models"),
     ]);
     models.value = catalog.models || [];
@@ -66,7 +66,7 @@ function edit(s) {
         options: JSON.parse(JSON.stringify(s.options || {})),
       }
     : {
-        id: crypto.randomUUID(),
+        id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,"0")).join(""),
         name: "",
         baseUrl: "",
         enabled: true,
@@ -80,7 +80,7 @@ async function save(next) {
   if (saving.value) return false;
   saving.value = true;
   try {
-    const result = await request.put("/settings", next);
+    const result = await saveSettings(next);
     show(result);
     ElMessage.success("已保存");
     return true;
@@ -157,7 +157,7 @@ function choose(model) {
 }
 </script>
 <template>
-  <section class="module" v-loading="saving || (!data && !failed)">
+  <section class="module model-settings" v-loading="saving || (!data && !failed)">
     <header><h2>偏好设置</h2></header>
     <el-button v-if="failed" @click="load">重新加载</el-button>
     <template v-if="data">
@@ -211,7 +211,7 @@ function choose(model) {
         </div>
         <header>
           <strong
-            >AI 服务 <span>{{ data.services.length }}</span></strong
+            >AI 服务 <span class="service-count">{{ data.services.length }}</span></strong
           >
           <el-input
             v-model="search"
@@ -235,7 +235,7 @@ function choose(model) {
         />
         <article v-for="s in visible" :key="s.id" :class="{ off: !s.enabled }">
           <button @click="edit(s)">
-            <b>{{ s.name.slice(0, 1).toUpperCase() }}</b>
+            <b class="service-avatar">{{ s.name.slice(0, 1).toUpperCase() }}</b>
             <div>
               <strong>{{ s.name }}</strong>
               <el-tag v-if="s.id === data.active" size="small">默认</el-tag>
@@ -282,7 +282,7 @@ function choose(model) {
             v-if="existing"
             type="danger"
             text
-            style="float: left"
+            class="service-delete"
             :disabled="saving"
             @click="change(current, true)"
             >删除服务</el-button
@@ -296,89 +296,3 @@ function choose(model) {
     </template>
   </section>
 </template>
-<style scoped>
-.panel {
-  background: var(--surface);
-  padding: clamp(16px, 3vw, 32px);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-}
-h2,
-.defaults,
-article,
-article button:first-child {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-h2 .el-icon,
-b,
-span {
-  border-radius: 12px;
-  padding: 10px;
-  background: var(--primary-pale);
-  color: var(--primary);
-  box-sizing: content-box;
-}
-span {
-  font-size: 13px;
-  padding: 3px 8px;
-}
-.defaults {
-  margin: 24px 0;
-  flex-wrap: wrap;
-  padding-bottom: 22px;
-  border-bottom: 1px solid var(--line);
-}
-.defaults label {
-  display: grid;
-  gap: 8px;
-  font-size: 14px;
-  flex: 1;
-  min-width: 180px;
-}
-.defaults :deep(.el-select) {
-  width: 100% !important;
-}
-.search {
-  max-width: 260px;
-  margin-left: auto;
-  flex: 1;
-  min-width: 145px;
-}
-article {
-  margin-top: 14px;
-  background: var(--surface-soft);
-  border-radius: 16px;
-  padding: 4px 12px;
-  gap: 8px;
-}
-article:hover {
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-article button:first-child {
-  background: none;
-  border: 0;
-  padding: 14px 4px;
-  cursor: pointer;
-  flex: 1;
-  text-align: left;
-  color: var(--ink);
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 16px;
-}
-b {
-  min-width: 24px;
-  text-align: center;
-  font-size: 19px;
-}
-small {
-  display: block;
-  margin-top: 6px;
-  color: var(--ink-soft);
-}
-.off button:first-child {
-  opacity: 0.6;
-}
-</style>

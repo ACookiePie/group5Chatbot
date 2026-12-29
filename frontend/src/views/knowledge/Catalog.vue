@@ -57,9 +57,15 @@ const filtered = computed(() =>
   ),
 );
 watch([search, category, tag], () => (page.value = 1));
+const failed = ref(false)
+let version = 0
 async function load() {
+  const seq = ++version
+  failed.value=false
   const url = endpoint.value;
-  const result = await request.get(url);
+  const result = await request.get(url).catch(()=>null);
+  if (seq !== version) return
+  if (!result) { failed.value=true; return }
   if (url !== endpoint.value) return;
   rows.value = result.map((r) => ({
     ...r,
@@ -135,13 +141,13 @@ async function parse(e) {
   });
   if (
     result.errors.length ||
-    !Object.values(fields).every((x) => result.meta.fields.includes(x))
+    !Array.isArray(result.meta?.fields) || !Object.values(fields).every((x) => result.meta.fields.includes(x))
   )
     return ElMessage.warning("请检查 CSV 格式，使用模板中的列名");
   const names = new Set(rows.value.map((x) => x.name));
   preview.value = result.data.map((row, i) => {
     const item = Object.fromEntries(
-      Object.entries(fields).map(([k, label]) => [k, row[label].trim()]),
+      Object.entries(fields).map(([k, label]) => [k, String(row[label] ?? "").trim()]),
     );
     const error =
       !item.name || !item.source
@@ -175,6 +181,7 @@ async function submit() {
 </script>
 <template>
   <section class="module">
+    <el-button v-if="failed" @click="load">加载失败，点击重试</el-button>
     <header>
       <h2>{{ herb ? "中药知识库" : "门店公告" }}</h2>
       <div v-if="auth.isAdmin">
@@ -193,14 +200,14 @@ async function submit() {
         v-model.trim="search"
         clearable
         :placeholder="herb ? '搜索名称、别名或标签' : '搜索公告'"
-        style="max-width: 340px"
+        class="catalog-search"
       />
       <template v-if="herb">
         <el-select
           v-model="category"
           clearable
           placeholder="全部分类"
-          style="width: 180px"
+          class="catalog-filter"
           ><el-option v-for="c in categories" :key="c" :value="c"
         /></el-select>
         <el-select
@@ -208,7 +215,7 @@ async function submit() {
           clearable
           filterable
           placeholder="全部标签"
-          style="width: 180px"
+          class="catalog-filter"
           ><el-option
             v-for="t in new Set(rows.flatMap((r) => r.tags?.split('|') || []))"
             :key="t"

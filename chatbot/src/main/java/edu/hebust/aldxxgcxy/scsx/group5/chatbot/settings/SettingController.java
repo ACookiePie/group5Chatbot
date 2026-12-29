@@ -73,7 +73,7 @@ public class SettingController implements UserModelConfigProvider {
                 String target = requested==null || requested.isBlank() ? v.model() : requested;
                 check(v.models().contains(target) && allowed(target),"当前服务未关联该模型");
                 Option option = v.options().get(target);
-                return new ModelConfig(v.baseUrl(),aes.decrypt(v.key()),target,option==null ? null : option.params());
+                return new ModelConfig(v.baseUrl(),aes.decrypt(v.key()),target,option==null ? null : option.params(),true);
             }
         }
         return null;
@@ -103,9 +103,7 @@ public class SettingController implements UserModelConfigProvider {
                 URI uri = URI.create(v.baseUrl());
                 check("https".equals(uri.getScheme()) && uri.getHost()!=null && uri.getUserInfo()==null
                     && uri.getQuery()==null && uri.getFragment()==null && v.baseUrl().length()<=255,"请填写 HTTPS 服务地址");
-                for (var ip : java.net.InetAddress.getAllByName(uri.getHost()))
-                    check(!ip.isAnyLocalAddress() && !ip.isLoopbackAddress() && !ip.isSiteLocalAddress()
-                        && !ip.isLinkLocalAddress() && !ip.isMulticastAddress() && (ip.getAddress()[0]&254)!=252,"仅支持公网服务");
+                PublicEndpoint.resolve(uri.getHost());
             } catch (IllegalArgumentException | java.net.UnknownHostException | NullPointerException ex) {
                 throw new BizException(ErrorCode.BAD_REQUEST,"服务地址无效");
             }

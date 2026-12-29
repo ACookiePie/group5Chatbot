@@ -1,3 +1,4 @@
+import request from '@/api/request'
 import { reactive } from 'vue'
 
 const state = reactive({
@@ -28,4 +29,26 @@ export function initTheme() {
 
 export function useThemeStore() {
   return { state, setTheme, applyTheme, initTheme }
+}
+let version = 0
+let pending
+export function fetchSettings() {
+  const token = localStorage.getItem('token')
+  if (pending && pending.token === token) return pending.promise
+  const seq = ++version
+  const promise = request.get('/settings').then(settings => {
+    if (seq === version && token === localStorage.getItem('token')) setTheme(settings.theme)
+    return settings
+  }).finally(() => { if (pending?.promise === promise) pending = null })
+  pending = { token, promise }
+  return promise
+}
+
+export async function saveSettings(next) {
+  const token = localStorage.getItem('token')
+  const result = await request.put('/settings', next)
+  version++
+  pending = null
+  if (token === localStorage.getItem('token')) setTheme(result.theme)
+  return result
 }

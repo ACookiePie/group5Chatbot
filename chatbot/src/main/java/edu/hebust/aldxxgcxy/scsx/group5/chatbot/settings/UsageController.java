@@ -39,9 +39,9 @@ public class UsageController {
                 coalesce(sum(total_tokens),0) tokens
                 """+where,args));
             result.put("daily",db.queryForList("""
-                select cast(create_time as date) day_key, sum(prompt_tokens) prompt,
+                select date_format(create_time,'%Y-%m-%d') as dayKey, sum(prompt_tokens) prompt,
                        sum(completion_tokens) completion, sum(total_tokens) tokens, count(*) calls
-                """+where+" group by cast(create_time as date) order by day_key",args));
+                """+where+" group by dayKey order by dayKey",args));
             result.put("byModel",db.queryForList("select model,sum(total_tokens) tokens,count(*) calls"
                 +where+" group by model order by tokens desc,model",args));
             result.put("modelNames",db.queryForList("""
@@ -50,7 +50,7 @@ public class UsageController {
                 """,args,String.class));
             return R.ok(result);
         }
-        var rows = db.queryForList("select id,create_time,model,request_type,prompt_tokens,completion_tokens,total_tokens,latency_ms,status"
+        var rows = db.queryForList("select id,date_format(create_time,'%Y-%m-%dT%H:%i:%s') as createTime,model,request_type as requestType,prompt_tokens as promptTokens,completion_tokens as completionTokens,total_tokens as totalTokens,latency_ms as latencyMs,status"
             +where+" order by create_time desc,id desc limit 20 offset :offset",args);
         return R.ok(PageResult.of(rows,db.queryForObject("select count(*)"+where,args,Long.class),page,20));
     }

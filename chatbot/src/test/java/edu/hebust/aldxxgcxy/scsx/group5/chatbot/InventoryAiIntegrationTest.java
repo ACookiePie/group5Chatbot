@@ -53,7 +53,7 @@ class InventoryAiIntegrationTest {
 
     @Test
     void inventoryToolsProposeConfirmAndAudit() throws Exception {
-        String token = login("admin", "Admin@12345");
+        String token = login("admin", "admin123");
         MvcResult created = mockMvc.perform(post("/api/inventory")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)

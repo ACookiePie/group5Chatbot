@@ -5,12 +5,12 @@ import request from "@/api/request";
 const states = { success: "成功", error: "失败", aborted: "中止" };
 const types = { tool: "工具", chat: "对话" };
 const palette = [
-  "#216b55",
-  "#d88b4c",
-  "#518aa1",
-  "#9480b6",
-  "#a39b50",
-  "#84948e",
+  "var(--input-series)",
+  "var(--output-series)",
+  "var(--series-3)",
+  "var(--series-4)",
+  "var(--series-5)",
+  "var(--series-6)",
 ];
 const day = 86400000;
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
@@ -71,7 +71,7 @@ function reset() {
 onMounted(() => refresh());
 const daily = computed(() => {
   const records = new Map(
-    (summary.value.daily || []).map((d) => [String(d.day_key).slice(0, 10), d]),
+    (summary.value.daily || []).map((d) => [String(d.dayKey).slice(0, 10), d]),
   );
   const [start, end] = range.value.map(Date.parse);
   const result = [];
@@ -79,7 +79,7 @@ const daily = computed(() => {
     const key = iso(t);
     result.push(
       records.get(key) || {
-        day_key: key,
+        dayKey: key,
         prompt: 0,
         completion: 0,
         calls: 0,
@@ -158,7 +158,7 @@ const ring = computed(
           value-format="YYYY-MM-DD"
           :clearable="false"
           range-separator="至"
-          style="max-width: 290px"
+          class="usage-range"
           @change="refresh()"
         />
       </div>
@@ -237,7 +237,7 @@ const ring = computed(
                 :aria-valuenow="index"
                 :aria-valuemin="0"
                 :aria-valuemax="daily.length - 1"
-                :aria-valuetext="focus.day_key"
+                :aria-valuetext="focus.dayKey"
                 @keydown.left.prevent="hover = Math.max(0, index - 1)"
                 @keydown.right.prevent="
                   hover = Math.min(daily.length - 1, index + 1)
@@ -249,7 +249,7 @@ const ring = computed(
                   v-for="n in 5"
                   :key="n"
                   :d="'M0 ' + (n - 1) * 45 + 'h600'"
-                  stroke="#dfe8e3"
+                  stroke="var(--line)"
                   stroke-dasharray="4 4"
                 />
                 <line
@@ -257,7 +257,7 @@ const ring = computed(
                   :x2="x(index)"
                   y1="0"
                   y2="180"
-                  stroke="#93a59c"
+                  stroke="var(--line-strong)"
                 />
                 <g
                   v-for="(k, i) in ['prompt', 'completion']"
@@ -275,7 +275,7 @@ const ring = computed(
                     :cx="x(index)"
                     :cy="y(focus[k])"
                     r="4"
-                    fill="white"
+                    fill="var(--surface)"
                     stroke-width="2"
                   />
                 </g>
@@ -286,7 +286,7 @@ const ring = computed(
               ><small v-if="range[1] !== range[0]">{{ range[1] }}</small>
             </div>
             <div class="detail">
-              {{ focus.day_key }}　输入 {{ fmt(focus.prompt) }}　输出
+              {{ focus.dayKey }}　输入 {{ fmt(focus.prompt) }}　输出
               {{ fmt(focus.completion) }}　合计 {{ fmt(focus.tokens) }}
             </div>
           </template>
@@ -332,7 +332,7 @@ const ring = computed(
         <el-table :data="logs.list" empty-text="没有符合条件的调用记录">
           <el-table-column label="调用时间" width="180"
             ><template #default="{ row }">{{
-              String(row.create_time).replace("T", " ").slice(0, 19)
+              String(row.createTime).replace("T", " ").slice(0, 19)
             }}</template></el-table-column
           >
           <el-table-column
@@ -343,15 +343,15 @@ const ring = computed(
           />
           <el-table-column label="类型" width="72"
             ><template #default="{ row }">{{
-              types[row.request_type]
+              types[row.requestType]
             }}</template></el-table-column
           >
           <el-table-column
             v-for="(label, key) in {
-              prompt_tokens: '输入',
-              completion_tokens: '输出',
-              total_tokens: '总计',
-              latency_ms: '耗时 (ms)',
+              promptTokens: '输入',
+              completionTokens: '输出',
+              totalTokens: '总计',
+              latencyMs: '耗时 (ms)',
             }"
             :key="key"
             :label="label"
@@ -390,162 +390,3 @@ const ring = computed(
     </div>
   </section>
 </template>
-<style scoped>
-.results,
-.charts,
-.metrics {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-}
-.actions,
-.labels,
-.legend {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.filters .el-select {
-  width: 160px;
-  max-width: 100%;
-}
-.actions .el-button + .el-button {
-  margin-left: 0;
-}
-.metrics {
-  grid-template-columns: repeat(auto-fit, minmax(142px, 1fr));
-}
-.results section {
-  min-width: 0;
-  border: 1px solid var(--line);
-  background: white;
-  padding: 20px;
-  border-radius: 16px;
-}
-.metrics section {
-  font-size: 13px;
-  color: var(--ink-soft);
-}
-.metrics section:first-child {
-  background: var(--primary);
-  color: white;
-}
-b {
-  font-size: clamp(19px, 1.7vw, 27px);
-  display: block;
-  margin-top: 10px;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-.charts {
-  grid-template-columns: minmax(0, 1.65fr) minmax(285px, 1fr);
-}
-h3 {
-  margin: 0;
-  font-size: 17px;
-}
-small,
-p,
-.legend,
-.detail,
-.ring {
-  color: var(--ink-soft);
-  font-size: 13px;
-}
-i {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #216b55;
-  margin-right: 4px;
-}
-.orange {
-  background: #d88b4c;
-}
-.plot {
-  display: flex;
-  margin: 32px 8px 12px 0;
-  gap: 14px;
-}
-.axis,
-.labels {
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--muted);
-}
-.axis {
-  display: flex;
-  flex-direction: column;
-  text-align: right;
-  margin: -6px 0;
-}
-svg {
-  width: 100%;
-  min-width: 0;
-  height: 180px;
-  overflow: visible;
-  cursor: crosshair;
-}
-.detail {
-  background: var(--surface-soft);
-  padding: 12px;
-  border-radius: 8px;
-  margin-top: 16px;
-}
-.ring,
-.ring div {
-  display: grid;
-  place-content: center;
-  text-align: center;
-  border-radius: 50%;
-  margin: 16px auto;
-  width: 148px;
-  height: 148px;
-}
-.ring div {
-  width: 114px;
-  height: 114px;
-  background: white;
-}
-.ring b {
-  font-size: 17px;
-  margin: 0 0 4px;
-}
-.legend {
-  margin: 8px 0;
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-.legend span {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.legend strong {
-  text-align: right;
-  min-width: 58px;
-}
-.el-pagination {
-  margin: 16px 0;
-  overflow: auto;
-}
-@media (max-width: 940px) {
-  .charts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 580px) {
-  .metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .results section {
-    padding: 12px;
-  }
-  .filters .el-select {
-    width: 46%;
-  }
-}
-</style>

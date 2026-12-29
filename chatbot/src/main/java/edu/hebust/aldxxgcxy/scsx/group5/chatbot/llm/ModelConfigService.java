@@ -41,6 +41,7 @@ public class ModelConfigService {
         if (provider != null && userId != null) {
             ModelConfig userConfig = provider.load(userId, requestedModel);
             if (userConfig != null) {
+                if (userConfig.personal()) return userConfig;
                 baseUrl = userConfig.baseUrl();
                 apiKey = userConfig.apiKey();
                 model = userConfig.model();

@@ -45,7 +45,7 @@ class SettingsIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private org.springframework.jdbc.core.JdbcTemplate db;
     @Test void personalUsageAndSettings() throws Exception {
-        String auth="Bearer "+login("admin","Admin@12345");
+        String auth="Bearer "+login("admin","admin123");
         long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
         db.update("insert into usage_log(user_id,model,total_tokens) values(?, 'fixture', 123),(99999,'fixture',900)",uid);
         db.update("insert into usage_log(user_id,model,total_tokens,request_type) values(?, 'fixture', 700,'demo')",uid);
@@ -62,7 +62,7 @@ class SettingsIntegrationTest {
     @Autowired private edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.UserModelConfigProvider provider;
 
     @Test void modelBinding() throws Exception {
-        String auth="Bearer "+login("admin","Admin@12345");
+        String auth="Bearer "+login("admin","admin123");
         long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
         db.update("insert into platform_config(config_key,config_value) values('models',?) on duplicate key update config_value=values(config_value)",
             """
@@ -80,6 +80,14 @@ class SettingsIntegrationTest {
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"other\"","\"unlisted\"")))
             .andExpect(jsonPath("$.code").value(40001));
+        mockMvc.perform(put("/api/settings").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("sample-secret-2222","")))
+            .andExpect(jsonPath("$.code").value(0));
+        for(String host : java.util.List.of("127.0.0.1","100.64.0.1","198.18.1.1","0.1.1.1","[::1]")) {
+            mockMvc.perform(put("/api/settings").header("Authorization",auth)
+                .contentType(MediaType.APPLICATION_JSON).content(payload.replace("1.1.1.1",host)))
+                .andExpect(jsonPath("$.code").value(40001));
+        }
         assertThat(provider.load(uid).apiKey()).isEqualTo("sample-secret-2222");
         assertThat(provider.load(uid,"other").params().temperature()).isEqualTo(0.7);
         assertThatThrownBy(() -> provider.load(uid,"custom")).isInstanceOf(BizException.class);
@@ -91,7 +99,7 @@ class SettingsIntegrationTest {
     }
 
     @Test void usageBreakdown() throws Exception {
-        String auth="Bearer "+login("admin","Admin@12345");
+        String auth="Bearer "+login("admin","admin123");
         long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
         for(int i=0;i<22;i++){
             db.update("""
@@ -103,18 +111,20 @@ class SettingsIntegrationTest {
         String range="?start=2025-04-01&end=2025-04-02";
         mockMvc.perform(get("/api/usage/summary"+range).header("Authorization",auth))
             .andExpect(jsonPath("$.data.successes").value(20))
+            .andExpect(jsonPath("$.data.daily[0].dayKey").value("2025-04-01"))
             .andExpect(jsonPath("$.data.daily[0].prompt").value(63))
             .andExpect(jsonPath("$.data.daily[1].completion").value(2))
             .andExpect(jsonPath("$.data.byModel[0].tokens").value(105))
             .andExpect(jsonPath("$.data.tokens").value(110));
         mockMvc.perform(get("/api/usage/logs"+range+"&page=2").header("Authorization",auth))
-            .andExpect(jsonPath("$.data.list.length()").value(2));
+            .andExpect(jsonPath("$.data.list.length()").value(2))
+            .andExpect(jsonPath("$.data.list[0].createTime").value("2025-04-01T00:00:00"));
         mockMvc.perform(get("/api/usage/summary"+range+"&type=tool&status=error&model=b").header("Authorization",auth))
             .andExpect(jsonPath("$.data.calls").value(1));
     }
 
     @Test void content() throws Exception {
-        String auth="Bearer "+login("admin","Admin@12345");
+        String auth="Bearer "+login("admin","admin123");
         mockMvc.perform(post("/api/admin/knowledge").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
             .content("""
             {"name":"test herb","alias":"","nature":"","meridian":"","category":"a","source":"test","tags":"a|b","status":true}
@@ -127,6 +137,48 @@ class SettingsIntegrationTest {
         mockMvc.perform(get("/api/announcements").header("Authorization",auth))
             .andExpect(jsonPath("$.data[?(@.title=='test')]").isEmpty());
     }
+    private String register(String username, String password, String nickname) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","password":"%s","nickname":"%s"}
+                                """.formatted(username, password, nickname)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return JsonPath.read(result.getResponse().getContentAsString(), "$.data.token");
+    }
+
+    @Test void rejectNonAdmin() throws Exception {
+        String token=register("herb_"+java.util.UUID.randomUUID().toString().substring(0,8),"Herbal456","Reader");
+        for(String path: java.util.List.of("knowledge","announcements")) {
+            mockMvc.perform(post("/api/admin/"+path).header("Authorization","Bearer "+token)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+        }
+    }
+
+    @Test void restoreAndDates() throws Exception {
+        String auth="Bearer "+login("admin","admin123");
+        String name="herb-"+java.util.UUID.randomUUID();
+        String payload="""
+            {"name":"%s","source":"fixture","tags":"one"}
+            """.formatted(name);
+        String path="/api/admin/knowledge";
+        mockMvc.perform(post(path).header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+            .content(payload)).andExpect(jsonPath("$.code").value(0));
+        Long id=db.queryForObject("select id from herb_knowledge where name=?",Long.class,name);
+        mockMvc.perform(delete(path+"/"+id).header("Authorization",auth)).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(post(path).header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+            .content(payload)).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(get("/api/knowledge/"+id).header("Authorization",auth))
+            .andExpect(jsonPath("$.data.name").value(name));
+        mockMvc.perform(post("/api/admin/announcements").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content("""
+            {"title":"%s","content":"test","startTime":"2025-04-01T00:01:02","endTime":"2025-04-02T23:59:59"}
+            """.formatted(name))).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(get("/api/admin/announcements").header("Authorization",auth))
+            .andExpect(jsonPath("$.data[?(@.title=='"+name+"')].startTime").value(org.hamcrest.Matchers.hasItem("2025-04-01T00:01:02")));
+    }
+
     private String login(String username, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -28,7 +28,7 @@ public class ChatModelFactory {
     private int timeoutSeconds;
 
     public ChatClient getClient(ModelConfig config) {
-        String key = config.baseUrl() + "|" + config.apiKey() + "|" + config.model() + "|"
+        String key = config.personal() + "|" + config.baseUrl() + "|" + config.apiKey() + "|" + config.model() + "|"
                 + (config.params() == null ? "" : config.params().toString());
         ChatClient cached = cache.get(key);
         if (cached != null) {
@@ -49,8 +49,16 @@ public class ChatModelFactory {
 
     private ChatClient build(ModelConfig config) {
         Duration timeout = Duration.ofSeconds(timeoutSeconds);
+        var transport = SpringAiOpenAiHttpClient.builder().timeout(timeout);
+        if (config.personal()) {
+            var restricted = PublicEndpoint.client(timeout);
+            transport.interceptor(chain -> {
+                if (!chain.request().url().isHttps()) throw new java.io.IOException("HTTPS required");
+                return restricted.newCall(chain.request()).execute();
+            });
+        }
         ClientOptions options = ClientOptions.builder()
-                .httpClient(SpringAiOpenAiHttpClient.builder().timeout(timeout).build())
+                .httpClient(transport.build())
                 .baseUrl(config.baseUrl())
                 .apiKey(config.apiKey())
                 .timeout(timeout)
