@@ -37,7 +37,7 @@ java -jar target/chatbot-0.0.1-SNAPSHOT.jar
 
 启动日志确认三项：`registered ai tools`、`token_epoch rotated`、`Started ChatbotApplication`。
 
-首次启动会自动写 `token_epoch`。当数据库中没有管理员时，必须配置 `.env` 的 `INIT_ADMIN_PASSWORD`，否则启动失败；系统不再提供默认管理员密码。若 `admin` 用户名已被逻辑删除，启动时会恢复该账号、重置密码并递增 `pwd_version`。生产 jar 不包含 H2 驱动、演示 profile 或演示数据脚本。
+首次启动会自动写 `token_epoch`。当数据库中没有管理员时，必须配置 `.env` 的 `INIT_ADMIN_PASSWORD`，否则启动失败；系统不再提供默认管理员密码。若 `admin` 用户名已被逻辑删除，启动时会恢复该账号、重置密码并递增 `pwd_version`。生产 jar 不包含测试数据库驱动、测试 profile 或测试数据脚本；集成测试使用独立 MySQL 测试库（`TEST_DB_URL`，默认 `herb_store_test`）。
 
 守护进程可用 systemd 或 nssm，工作目录指向 jar 所在目录。
 

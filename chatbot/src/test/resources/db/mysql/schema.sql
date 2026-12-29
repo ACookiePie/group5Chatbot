@@ -1,4 +1,30 @@
-DROP ALL OBJECTS;
+-- MySQL test schema for integration tests/E2E (DO NOT run against production herb_store)
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS `sys_user`;
+DROP TABLE IF EXISTS `login_log`;
+DROP TABLE IF EXISTS `platform_config`;
+DROP TABLE IF EXISTS `member`;
+DROP TABLE IF EXISTS `audit_log`;
+DROP TABLE IF EXISTS `tool_call_log`;
+DROP TABLE IF EXISTS `pending_action`;
+DROP TABLE IF EXISTS `rate_request_log`;
+DROP TABLE IF EXISTS `user_setting`;
+DROP TABLE IF EXISTS `rate_limit_rule`;
+DROP TABLE IF EXISTS `user_daily_quota`;
+DROP TABLE IF EXISTS `chat_session`;
+DROP TABLE IF EXISTS `chat_message`;
+DROP TABLE IF EXISTS `usage_log`;
+DROP TABLE IF EXISTS `herb_knowledge`;
+DROP TABLE IF EXISTS `herb_tag`;
+DROP TABLE IF EXISTS `herb_knowledge_tag`;
+DROP TABLE IF EXISTS `appointment`;
+DROP TABLE IF EXISTS `service_order`;
+DROP TABLE IF EXISTS `inventory_item`;
+DROP TABLE IF EXISTS `inventory_flow`;
+DROP TABLE IF EXISTS `announcement`;
+DROP TABLE IF EXISTS `upload_file`;
+SET FOREIGN_KEY_CHECKS = 1;
 
 CREATE TABLE sys_user (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -14,7 +40,7 @@ CREATE TABLE sys_user (
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted TINYINT NOT NULL DEFAULT 0,
-  CONSTRAINT uk_demo_username UNIQUE (username)
+  UNIQUE KEY uk_demo_username (username)
 );
 
 CREATE TABLE login_log (
@@ -34,7 +60,7 @@ CREATE TABLE platform_config (
   description VARCHAR(255) NOT NULL DEFAULT '',
   update_by BIGINT NULL,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT uk_demo_config_key UNIQUE (config_key)
+  UNIQUE KEY uk_demo_config_key (config_key)
 );
 
 CREATE TABLE member (
@@ -50,7 +76,7 @@ CREATE TABLE member (
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted TINYINT NOT NULL DEFAULT 0,
-  CONSTRAINT uk_demo_member_phone UNIQUE (phone)
+  UNIQUE KEY uk_demo_member_phone (phone)
 );
 
 CREATE TABLE audit_log (
@@ -100,7 +126,7 @@ CREATE TABLE pending_action (
   result_json TEXT NULL,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT uk_demo_pending_idempotency UNIQUE (idempotency_key)
+  UNIQUE KEY uk_demo_pending_idempotency (idempotency_key)
 );
 
 CREATE TABLE rate_request_log (
@@ -121,7 +147,7 @@ CREATE TABLE user_setting (
   ai_services JSON NULL,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT uk_demo_user_setting UNIQUE (user_id)
+  UNIQUE KEY uk_demo_user_setting (user_id)
 );
 
 CREATE TABLE rate_limit_rule (
@@ -132,7 +158,7 @@ CREATE TABLE rate_limit_rule (
   enabled TINYINT NOT NULL DEFAULT 1,
   description VARCHAR(255) NOT NULL DEFAULT '',
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT uk_demo_rate_dimension UNIQUE (dimension)
+  UNIQUE KEY uk_demo_rate_dimension (dimension)
 );
 
 CREATE TABLE user_daily_quota (
@@ -160,14 +186,14 @@ CREATE TABLE chat_message (
   session_id BIGINT NOT NULL,
   user_id BIGINT NOT NULL,
   role VARCHAR(20) NOT NULL,
-  content CLOB NULL,
+  content LONGTEXT NULL,
   model VARCHAR(100) NOT NULL DEFAULT '',
-  image_urls CLOB NULL,
+  image_urls LONGTEXT NULL,
   prompt_tokens INT NOT NULL DEFAULT 0,
   completion_tokens INT NOT NULL DEFAULT 0,
   status VARCHAR(20) NOT NULL DEFAULT 'success',
   error_msg VARCHAR(500) NULL,
-  references_json CLOB NULL,
+  references_json LONGTEXT NULL,
   seq INT NOT NULL DEFAULT 0,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -196,30 +222,30 @@ CREATE TABLE herb_knowledge (
   category VARCHAR(50) NOT NULL DEFAULT '',
   nature VARCHAR(100) NOT NULL DEFAULT '',
   meridian VARCHAR(100) NOT NULL DEFAULT '',
-  effects CLOB NULL,
-  notes CLOB NULL,
-  contraindication CLOB NULL,
+  effects LONGTEXT NULL,
+  notes LONGTEXT NULL,
+  contraindication LONGTEXT NULL,
   source VARCHAR(255) NOT NULL DEFAULT '',
   status TINYINT NOT NULL DEFAULT 1,
   create_by BIGINT NULL,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted TINYINT NOT NULL DEFAULT 0,
-  CONSTRAINT uk_demo_herb_name UNIQUE (name)
+  UNIQUE KEY uk_demo_herb_name (name)
 );
 
 CREATE TABLE herb_tag (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(50) NOT NULL,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT uk_demo_herb_tag_name UNIQUE (name)
+  UNIQUE KEY uk_demo_herb_tag_name (name)
 );
 
 CREATE TABLE herb_knowledge_tag (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   knowledge_id BIGINT NOT NULL,
   tag_id BIGINT NOT NULL,
-  CONSTRAINT uk_demo_herb_tag_rel UNIQUE (knowledge_id, tag_id)
+  UNIQUE KEY uk_demo_herb_tag_rel (knowledge_id, tag_id)
 );
 
 CREATE TABLE appointment (
@@ -260,7 +286,7 @@ CREATE TABLE inventory_item (
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted TINYINT NOT NULL DEFAULT 0,
-  CONSTRAINT uk_demo_inventory_item UNIQUE (name, spec)
+  UNIQUE KEY uk_demo_inventory_item (name, spec)
 );
 
 CREATE TABLE inventory_flow (
@@ -280,7 +306,7 @@ CREATE TABLE inventory_flow (
 CREATE TABLE announcement (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   title VARCHAR(100) NOT NULL,
-  content CLOB NOT NULL,
+  content LONGTEXT NOT NULL,
   pinned TINYINT NOT NULL DEFAULT 0,
   start_time DATETIME NULL,
   end_time DATETIME NULL,

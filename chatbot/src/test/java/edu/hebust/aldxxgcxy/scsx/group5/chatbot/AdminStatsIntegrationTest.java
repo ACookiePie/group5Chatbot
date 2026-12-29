@@ -43,7 +43,7 @@ class AdminStatsIntegrationTest {
         jdbcTemplate.update("INSERT INTO usage_log (user_id, session_id, model, prompt_tokens, completion_tokens, "
                 + "total_tokens, status, create_time) VALUES (2, 1, 'qwen-plus', 10, 20, 30, 'success', NOW())");
         jdbcTemplate.update("INSERT INTO usage_log (user_id, session_id, model, prompt_tokens, completion_tokens, "
-                + "total_tokens, status, create_time) VALUES (2, 1, 'qwen-plus', 5, 5, 10, 'success', DATEADD('DAY', -1, NOW()))");
+                + "total_tokens, status, create_time) VALUES (2, 1, 'qwen-plus', 5, 5, 10, 'success', DATE_SUB(NOW(), INTERVAL 1 DAY))");
         jdbcTemplate.update("INSERT INTO inventory_item (name, spec, unit, quantity, safe_stock, location, status) "
                 + "VALUES ('统计低库存', '饮片', 'g', 5, 10, '测试柜', 1)");
 

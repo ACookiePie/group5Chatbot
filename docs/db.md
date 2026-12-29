@@ -54,4 +54,4 @@
 
 登录限流查询使用 `login_log` 的 `idx_login_rate(username, ip, result, create_time)` 索引；不重建数据的已有库执行 `chatbot/src/main/resources/db/upgrade/20261229_login_rate_index.sql` 一次。
 
-测试与本地演示使用 H2 兼容初始化脚本；标准 MySQL 部署执行 `V001__init.sql`。
+标准 MySQL 部署执行 `V001__init.sql`；集成测试/E2E 使用独立 MySQL 测试库（`TEST_DB_URL`，默认 `jdbc:mysql://127.0.0.1:3306/herb_store_test`），启动时由 `chatbot/src/test/resources/db/mysql/schema.sql` / `data.sql` 重建测试表与演示数据，不连接生产库 `herb_store`。
