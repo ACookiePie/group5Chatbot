@@ -1999,6 +1999,285 @@ html.dark {
   white-space: nowrap;
 }
 
+.chat-upload-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.chat-upload-preview img {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.chat-upload-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat-upload-copy span {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-upload-copy small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chat-upload-preview > button {
+  padding: 4px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.chat-composer-error {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  color: var(--danger);
+  background: var(--danger-pale);
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.chat-composer-error button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.chat-footnote {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chat-tools-panel {
+  flex: none;
+  width: 270px;
+  padding: 20px 14px;
+  overflow: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+}
+
+.chat-tools-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-tools-head h2 {
+  margin: 4px 0 0;
+  font-size: 16px;
+}
+
+.chat-tools-intro {
+  margin: 10px 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.chat-tools-label {
+  margin: 14px 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.chat-tools-label-write {
+  margin-top: 20px;
+}
+
+.chat-tools-panel > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 8px;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.chat-tools-panel > button:hover {
+  background: var(--surface-soft);
+  border-color: var(--line);
+}
+
+.chat-tools-panel > button > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.chat-tools-panel > button strong {
+  font-size: 13px;
+}
+
+.chat-tools-panel > button small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chat-tools-panel > button.chat-write-tool {
+  background: var(--surface-soft);
+  border: 1px dashed var(--accent-soft);
+}
+
+.chat-safety-note {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 10px;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 1180px) {
+  .chat-tools-panel {
+    position: absolute;
+    z-index: 20;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(300px, 86vw);
+    box-shadow: var(--shadow);
+  }
+}
+
+@media (max-width: 900px) {
+  .chat-page {
+    height: calc(100vh - 58px);
+  }
+
+  .chat-page > aside.session-sidebar {
+    flex-basis: 230px;
+    width: 230px;
+    padding: 12px 8px;
+  }
+
+  .chat-header {
+    padding: 12px 16px;
+  }
+
+  .chat-messages {
+    padding: 18px 16px 10px;
+  }
+
+  .chat-composer-wrap {
+    padding: 10px 16px 12px;
+  }
+
+  .chat-header-tools .model-select {
+    width: 160px;
+  }
+}
+
+@media (max-width: 700px) {
+  .chat-page > aside.session-sidebar {
+    display: none;
+  }
+
+  .chat-heading {
+    gap: 0;
+  }
+
+  .chat-heading > div {
+    min-width: 0;
+  }
+
+  .chat-heading-mark {
+    display: none;
+  }
+
+  .chat-heading p {
+    display: none;
+  }
+
+  .chat-header {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .chat-header-tools {
+    gap: 6px;
+  }
+
+  .chat-header-tools .model-select {
+    width: 124px;
+  }
+
+  .chat-send-hint {
+    display: none;
+  }
+
+  .chat-suggestions {
+    grid-template-columns: 1fr;
+  }
+
+  .chat-messages {
+    padding: 14px 12px 8px;
+  }
+
+  .chat-composer-wrap {
+    padding: 8px 10px 10px;
+  }
+
+  .chat-message.user .chat-message-body {
+    max-width: 88%;
+  }
+
+  .chat-footnote {
+    font-size: 10px;
+    text-align: center;
+  }
+}
+
+/* 导航项较多时侧栏可滚动，避免底部入口被裁切 */
+.app-sidebar,
+.app-drawer-content {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
 /* KaTeX 公式与高亮代码块在聊天消息内的适配 */
 .chat-markdown .katex-display {
   margin: 12px 0;
