@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { toRaw } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listModels } from '@/api/models'
 import { createSession, getSession, listMessages, listSessions } from '@/api/session'
@@ -217,23 +218,51 @@ export const useChatStore = defineStore('chat', {
         },
       }
     },
-    async runStream(assistant, start) {
+    async reloadMessages(sessionId = this.session?.id) {
+      if (!sessionId) return
+      try {
+        const history = await listMessages(sessionId, { page: 1, size: this.historySize })
+        if (this.session?.id !== sessionId) return
+        this.messages = (history?.list || [])
+          .filter((item) => item.status !== 'superseded')
+          .sort((a, b) => Number(a.id) - Number(b.id))
+          .map(normalizeMessage)
+        this.historyPage = Number(history?.page) || 1
+        this.historyTotal = Number(history?.total) || this.messages.length
+      } catch {
+        // 保留本地消息，刷新失败不应阻断对话
+      }
+    },
+    async runStream(assistant, start, rollback = null) {
       const sessionId = this.session?.id
       this.isStreaming = true
       this.error = ''
       const controller = new AbortController()
       this.activeController = controller
-      const handlers = this.streamHandlers(assistant)
+      let started = false
+      let needsReload = false
+      const baseHandlers = this.streamHandlers(assistant)
+      const handlers = {
+        ...baseHandlers,
+        onStart: (data) => {
+          started = true
+          baseHandlers.onStart(data)
+        },
+      }
       try {
         await start(handlers, controller.signal)
         if (assistant.status === 'streaming') assistant.status = 'success'
+        if (assistant.status === 'error') needsReload = true
       } catch (error) {
         if (error?.name === 'AbortError') {
           if (assistant.status === 'streaming') assistant.status = 'aborted'
+          if (!started) rollback?.()
         } else {
+          if (!started) rollback?.()
           assistant.status = 'error'
           assistant.errorMsg = error?.message || '发送失败，请重试。'
           this.error = assistant.errorMsg
+          if (started) needsReload = true
         }
       } finally {
         if (this.activeController === controller) {
@@ -241,6 +270,7 @@ export const useChatStore = defineStore('chat', {
           this.isStreaming = false
         }
         if (this.session?.id === sessionId) {
+          if (needsReload) await this.reloadMessages(sessionId)
           try {
             const session = await getSession(sessionId)
             this.syncSession(session)
@@ -249,7 +279,9 @@ export const useChatStore = defineStore('chat', {
           }
         }
       }
+      return started
     },
+
     async send(text) {
       if (this.isStreaming || !this.session) return false
       const clean = String(text ?? '').trim()
@@ -274,7 +306,7 @@ export const useChatStore = defineStore('chat', {
 
       const model = this.selectedModel || this.session.model || ''
       const imageUrls = uploadedUrl ? [uploadedUrl] : []
-      this.messages.push(normalizeMessage({
+      const userMessage = normalizeMessage({
         id: localId(),
         role: 'user',
         content: clean,
@@ -283,27 +315,34 @@ export const useChatStore = defineStore('chat', {
         imageUrls,
         imagePreview: image?.previewUrl || '',
         imageName: image?.name || '',
-      }))
-      this.attachedImage = null
-      this.messages.push(createAssistant(model))
+      })
+      this.messages.push(userMessage, createAssistant(model))
       const assistant = this.messages[this.messages.length - 1]
-      await this.runStream(assistant, (handlers, signal) => (
+      this.attachedImage = null
+      return this.runStream(assistant, (handlers, signal) => (
         streamSessionChat(this.session.id, { content: clean, model, imageUrls }, handlers, signal)
-      ))
-      return true
+      ), () => {
+        this.messages = this.messages.filter((item) => (
+          toRaw(item) !== userMessage && toRaw(item) !== toRaw(assistant)
+        ))
+        if (image) this.attachedImage = image
+      })
     },
     async regenerate(assistantId) {
       if (this.isStreaming || !this.session) return false
       const lastAssistantIndex = this.messages.map((item) => item.role).lastIndexOf('assistant')
       const assistantIndex = this.messages.findIndex((item) => item.id === assistantId)
       if (assistantIndex < 0 || assistantIndex !== lastAssistantIndex) return false
+      const previousStatus = this.messages[assistantIndex].status
       this.messages[assistantIndex].status = 'superseded'
       this.messages.push(createAssistant(this.selectedModel || this.session.model || ''))
       const assistant = this.messages[this.messages.length - 1]
-      await this.runStream(assistant, (handlers, signal) => (
+      return this.runStream(assistant, (handlers, signal) => (
         streamRegenerate(this.session.id, { model: this.selectedModel || this.session.model }, handlers, signal)
-      ))
-      return true
+      ), () => {
+        this.messages[assistantIndex].status = previousStatus
+        this.messages = this.messages.filter((item) => toRaw(item) !== toRaw(assistant))
+      })
     },
     async editResend(messageId, text) {
       if (this.isStreaming || !this.session) return false
@@ -317,6 +356,8 @@ export const useChatStore = defineStore('chat', {
       if (target.status === 'superseded') return false
       const model = this.selectedModel || this.session.model || ''
       const imageUrls = Array.isArray(target.imageUrls) ? [...target.imageUrls] : []
+      const targetBefore = { content: target.content, model: target.model }
+      const laterMessages = this.messages.slice(index + 1).map((item) => ({ item, status: item.status }))
       for (let i = index + 1; i < this.messages.length; i += 1) {
         this.messages[i].status = 'superseded'
       }
@@ -324,10 +365,14 @@ export const useChatStore = defineStore('chat', {
       target.model = model
       this.messages.push(createAssistant(model))
       const assistant = this.messages[this.messages.length - 1]
-      await this.runStream(assistant, (handlers, signal) => (
+      return this.runStream(assistant, (handlers, signal) => (
         streamEdit(this.session.id, { messageId, content: clean, model, imageUrls }, handlers, signal)
-      ))
-      return true
+      ), () => {
+        target.content = targetBefore.content
+        target.model = targetBefore.model
+        for (const entry of laterMessages) entry.item.status = entry.status
+        this.messages = this.messages.filter((item) => toRaw(item) !== toRaw(assistant))
+      })
     },
     async handleAction(message, decision) {
       const proposal = message?.proposal
