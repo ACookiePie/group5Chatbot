@@ -4,9 +4,12 @@ spring:
     username: sa
     password:
     driver-class-name: org.h2.Driver
-  flyway:
-    enabled: true
-    locations: classpath:db/demo-migration
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+      schema-locations: classpath:db/demo/schema.sql
+      data-locations: classpath:db/demo/data.sql
 
 app:
   jwt:
@@ -16,3 +19,6 @@ app:
     key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
   init:
     admin-password: Admin@12345
+  security:
+    login-max-failures: 3
+    login-failure-window-seconds: 60

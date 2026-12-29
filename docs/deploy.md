@@ -16,6 +16,14 @@ mysql -h <host> -P 3306 -u <user> -p < chatbot/src/main/resources/db/migration/V
 
 只重置表数据、保留表结构与数据库账号时执行：`mysql -h <host> -P 3306 -u <user> -p herb_store < chatbot/src/main/resources/db/migration/reset_data.sql`，它会清空 23 张表并重写演示数据与应用账号。
 
+已存在且不重建数据的库，需要执行一次登录限流查询索引升级：
+
+```bash
+mysql -h <host> -P 3306 -u <user> -p herb_store < chatbot/src/main/resources/db/upgrade/20261229_login_rate_index.sql
+```
+
+登录接口默认按“用户名 + IP”统计最近 60 秒失败次数，达到 10 次返回 `42900`。部署在同机 Nginx 后时默认只信任 `127.0.0.1` / `::1`；如代理位于其他地址，通过 `TRUSTED_PROXIES` 配置白名单。
+
 云端实例安全组放行部署机与各成员出口 IP。`ngram_token_size` 保持默认 2。
 
 ## 3. 后端
@@ -29,7 +37,7 @@ java -jar target/chatbot-0.0.1-SNAPSHOT.jar
 
 启动日志确认三项：`registered ai tools`、`token_epoch rotated`、`Started ChatbotApplication`。
 
-首次启动会自动写 `token_epoch`。当数据库中没有管理员时，必须配置 `.env` 的 `INIT_ADMIN_PASSWORD`，否则启动失败；系统不再提供默认管理员密码。演示 profile 的 `admin / Admin@12345` 仅用于本地演示。
+首次启动会自动写 `token_epoch`。当数据库中没有管理员时，必须配置 `.env` 的 `INIT_ADMIN_PASSWORD`，否则启动失败；系统不再提供默认管理员密码。若 `admin` 用户名已被逻辑删除，启动时会恢复该账号、重置密码并递增 `pwd_version`。演示 profile 的 `admin / Admin@12345` 仅用于本地演示。
 
 守护进程可用 systemd 或 nssm，工作目录指向 jar 所在目录。
 

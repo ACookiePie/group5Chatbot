@@ -52,4 +52,6 @@
 
 认证约定：`sys_user.password` 存 BCrypt 哈希；`pwd_version` 在改密、退出时递增；`status=1` 正常、`0` 停用。`login_log.result=1` 成功、`0` 失败。
 
+登录限流查询使用 `login_log` 的 `idx_login_rate(username, ip, result, create_time)` 索引；不重建数据的已有库执行 `chatbot/src/main/resources/db/upgrade/20261229_login_rate_index.sql` 一次。
+
 测试与本地演示使用 H2 兼容初始化脚本；标准 MySQL 部署执行 `V001__init.sql`。

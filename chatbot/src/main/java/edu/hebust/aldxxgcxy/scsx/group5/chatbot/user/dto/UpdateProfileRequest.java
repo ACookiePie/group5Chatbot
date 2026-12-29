@@ -8,7 +8,7 @@ public record UpdateProfileRequest(
         String nickname,
 
         @Size(max = 255, message = "头像地址过长")
-        @Pattern(regexp = "^((https?://|/)\\S*)?$", message = "头像地址格式不正确")
+        @Pattern(regexp = "^(https?://\\S+|/(?!/)\\S*)?$", message = "头像地址格式不正确")
         String avatar,
 
         @Pattern(regexp = "^$|^[0-9+\\- ]{6,20}$", message = "联系电话格式不正确")

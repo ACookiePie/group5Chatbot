@@ -40,7 +40,13 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/**", "/api/health", "/uploads/**", "/error").permitAll()
+                        .requestMatchers(
+                                PublicEndpoints.LOGIN,
+                                PublicEndpoints.REGISTER,
+                                PublicEndpoints.HEALTH,
+                                "/uploads/**",
+                                "/error"
+                        ).permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())

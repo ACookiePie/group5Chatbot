@@ -6,6 +6,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.entity.LoginLogEntity;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.mapper.LoginLogMapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.init.AppInitializer;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.TokenEpochService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.entity.MemberEntity;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.mapper.MemberMapper;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -61,6 +63,9 @@ class AuthMemberIntegrationTest {
 
     @Autowired
     private TokenEpochService tokenEpochService;
+
+    @Autowired
+    private AppInitializer appInitializer;
 
     @Test
     void registerLoginAndCurrentUserWorkWithPlatformContract() throws Exception {
@@ -140,6 +145,15 @@ class AuthMemberIntegrationTest {
                 .andExpect(jsonPath("$.data.nickname").value("更新昵称"))
                 .andExpect(jsonPath("$.data.avatar").value("/uploads/avatar.png"))
                 .andExpect(jsonPath("$.data.phone").value("13900002222"));
+
+        mockMvc.perform(put("/api/user/profile")
+                        .header("Authorization", "Bearer " + firstToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"avatar":"//evil.example/avatar.png"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
 
         mockMvc.perform(put("/api/user/password")
                         .header("Authorization", "Bearer " + firstToken)
@@ -341,6 +355,14 @@ class AuthMemberIntegrationTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
+
+        mockMvc.perform(post("/api/admin/members")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not-valid-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()))
+                .andExpect(jsonPath("$.message").value(ErrorCode.BAD_REQUEST.getMessage()));
     }
 
     @Test
@@ -427,6 +449,65 @@ class AuthMemberIntegrationTest {
                                 """.formatted(password)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
+    }
+
+    @Test
+    void loginFailuresAreRateLimitedPerUsernameAndTrustedIp() throws Exception {
+        register("rate_limit_user", "Herbal123", "限流用户");
+        for (int i = 0; i < 3; i++) {
+            mockMvc.perform(post("/api/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"username":"rate_limit_user","password":"Wrong1234"}
+                                    """))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"rate_limit_user","password":"Herbal123"}
+                                """))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value(ErrorCode.RATE_LIMITED.getCode()));
+    }
+
+    @Test
+    void untrustedRemoteAddressCannotSpoofLoginLogIp() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .with(request -> {
+                            request.setRemoteAddr("192.168.1.50");
+                            return request;
+                        })
+                        .header("X-Forwarded-For", "203.0.113.9")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"spoof_user","password":"Wrong1234"}
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        LoginLogEntity latest = loginLogMapper.selectOne(new QueryWrapper<LoginLogEntity>()
+                .eq("username", "spoof_user")
+                .eq("result", 0)
+                .orderByDesc("id")
+                .last("LIMIT 1"));
+        assertThat(latest.getIp()).isEqualTo("192.168.1.50");
+    }
+
+    @Test
+    void initializerRestoresLogicallyDeletedAdminWithoutDuplicateInsert() throws Exception {
+        UserEntity original = findUser("admin");
+        int previousVersion = original.getPwdVersion();
+        userMapper.deleteById(original.getId());
+        assertThat(findUser("admin")).isNull();
+
+        appInitializer.run(new DefaultApplicationArguments(new String[0]));
+
+        UserEntity restored = findUser("admin");
+        assertThat(restored).isNotNull();
+        assertThat(restored.getRole()).isEqualTo("admin");
+        assertThat(restored.getStatus()).isEqualTo(1);
+        assertThat(restored.getPwdVersion()).isEqualTo(previousVersion + 1);
+        assertThat(passwordEncoder.matches("Admin@12345", restored.getPassword())).isTrue();
     }
 
     private String register(String username, String password, String nickname) throws Exception {

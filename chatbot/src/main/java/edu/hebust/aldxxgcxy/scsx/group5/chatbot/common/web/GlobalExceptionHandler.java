@@ -42,7 +42,8 @@ public class GlobalExceptionHandler {
             ConstraintViolationException.class, HandlerMethodValidationException.class,
             HttpMessageNotReadableException.class, IllegalArgumentException.class})
     public ResponseEntity<R<Void>> handleParam(Exception e) {
-        return ResponseEntity.status(400).body(R.fail(ErrorCode.BAD_REQUEST.getCode(), e.getMessage()));
+        log.debug("request parameter validation failed: {}", e.getMessage());
+        return ResponseEntity.status(400).body(R.fail(ErrorCode.BAD_REQUEST));
     }
 
     @ExceptionHandler(AccessDeniedException.class)

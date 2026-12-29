@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS login_log (
   result TINYINT NOT NULL DEFAULT 1,
   message VARCHAR(255) NOT NULL DEFAULT '',
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_user (user_id, create_time)
+  KEY idx_user (user_id, create_time),
+  KEY idx_login_rate (username, ip, result, create_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录日志';
 
 CREATE TABLE IF NOT EXISTS user_setting (

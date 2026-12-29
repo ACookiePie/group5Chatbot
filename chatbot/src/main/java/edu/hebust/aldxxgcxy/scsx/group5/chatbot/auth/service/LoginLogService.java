@@ -5,8 +5,6 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.mapper.LoginLogMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 
@@ -17,7 +15,6 @@ public class LoginLogService {
 
     private final LoginLogMapper loginLogMapper;
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(Long userId, String username, String ip, boolean success, String message) {
         try {
             LoginLogEntity logEntity = new LoginLogEntity();

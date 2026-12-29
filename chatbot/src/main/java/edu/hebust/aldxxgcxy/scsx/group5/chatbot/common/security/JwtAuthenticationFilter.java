@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -22,6 +23,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final ObjectProvider<TokenService> tokenServiceProvider;
@@ -31,7 +33,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (isPublicRequest(request)) {
+        if (PublicEndpoints.isPublicRequestPath(request.getRequestURI())) {
             chain.doFilter(request, response);
             return;
         }
@@ -81,8 +83,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.clearContext();
             writeError(response, e.getErrorCode());
         } catch (Exception e) {
+            log.error("JWT authentication dependency failed", e);
             SecurityContextHolder.clearContext();
-            writeError(response, ErrorCode.UNAUTHORIZED);
+            writeError(response, ErrorCode.INTERNAL_ERROR);
         }
     }
 
@@ -92,12 +95,4 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         response.getWriter().write(R.fail(errorCode).toJson());
     }
 
-    private static boolean isPublicRequest(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return "/api/auth/login".equals(path)
-                || "/api/auth/register".equals(path)
-                || "/api/health".equals(path)
-                || "/error".equals(path)
-                || path.startsWith("/uploads/");
-    }
 }

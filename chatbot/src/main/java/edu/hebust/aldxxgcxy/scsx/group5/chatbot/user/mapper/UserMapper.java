@@ -24,6 +24,20 @@ public interface UserMapper extends BaseMapper<UserEntity> {
 
     @Update("""
             UPDATE sys_user
+            SET status = #{status},
+                pwd_version = pwd_version
+                    + CASE WHEN status = 1 AND #{status} = 0 THEN 1 ELSE 0 END,
+                update_time = #{now}
+            WHERE id = #{id} AND deleted = 0
+            """)
+    int updateStatusAndInvalidate(
+            @Param("id") Long id,
+            @Param("status") Integer status,
+            @Param("now") LocalDateTime now
+    );
+
+    @Update("""
+            UPDATE sys_user
             SET last_login_time = #{now}, update_time = #{now}
             WHERE id = #{id} AND deleted = 0 AND status = 1
             """)

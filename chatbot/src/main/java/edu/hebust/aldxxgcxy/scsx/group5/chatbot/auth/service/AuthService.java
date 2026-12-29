@@ -31,6 +31,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
     private final LoginLogService loginLogService;
+    private final LoginAttemptService loginAttemptService;
 
     private String dummyPasswordHash;
 
@@ -66,6 +67,7 @@ public class AuthService {
 
     public AuthResponse login(LoginRequest request, String ip) {
         String username = normalizeUsername(request.username());
+        loginAttemptService.checkAllowed(username, ip);
         if (!isBcryptCompatible(request.password())) {
             loginLogService.record(null, username, ip, false, "用户名或密码错误");
             throw new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误");

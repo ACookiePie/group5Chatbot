@@ -11,6 +11,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -38,11 +40,24 @@ public class AppInitializer implements ApplicationRunner {
                 throw new IllegalStateException(
                         "INIT_ADMIN_PASSWORD is required when no active admin account exists");
             }
-            jdbcTemplate.update(
-                    "insert into sys_user(username, password, nickname, role, status, pwd_version, create_time, update_time, deleted) "
-                            + "values(?, ?, ?, 'admin', 1, 0, now(), now(), 0)",
-                    "admin", passwordEncoder.encode(adminPassword), "管理员");
-            log.info("initial admin account created, username=admin");
+            if (adminPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
+                throw new IllegalStateException("INIT_ADMIN_PASSWORD must not exceed 72 UTF-8 bytes");
+            }
+            String encodedPassword = passwordEncoder.encode(adminPassword);
+            int restored = jdbcTemplate.update(
+                    "update sys_user set deleted = 0, role = 'admin', status = 1, password = ?, "
+                            + "nickname = case when nickname = '' then '管理员' else nickname end, "
+                            + "pwd_version = pwd_version + 1, update_time = now() where username = ?",
+                    encodedPassword, "admin");
+            if (restored == 0) {
+                jdbcTemplate.update(
+                        "insert into sys_user(username, password, nickname, role, status, pwd_version, create_time, update_time, deleted) "
+                                + "values(?, ?, ?, 'admin', 1, 0, now(), now(), 0)",
+                        "admin", encodedPassword, "管理员");
+                log.info("initial admin account created, username=admin");
+            } else {
+                log.info("existing admin account restored, username=admin");
+            }
         }
     }
 }
