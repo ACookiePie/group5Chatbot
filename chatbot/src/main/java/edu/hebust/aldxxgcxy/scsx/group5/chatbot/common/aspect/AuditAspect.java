@@ -31,6 +31,9 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class AuditAspect {
 
+    private static final int MAX_PARAMS_CHARS = 4000;
+    private static final int MAX_ERROR_CHARS = 500;
+
     private final AuditLogRecordMapper auditLogRecordMapper;
 
     @Around("@annotation(auditLog)")
@@ -60,9 +63,9 @@ public class AuditAspect {
             record.setModule(auditLog.module());
             record.setAction(auditLog.action());
             record.setMethod(((MethodSignature) pjp.getSignature()).getMethod().getName());
-            record.setParamsMasked(MaskUtil.maskJson(JsonUtil.toJson(safeArgs(pjp.getArgs()))));
+            record.setParamsMasked(truncate(MaskUtil.maskJson(JsonUtil.toJson(safeArgs(pjp.getArgs()))), MAX_PARAMS_CHARS));
             record.setSuccess(success ? 1 : 0);
-            record.setErrorMsg(errorMsg);
+            record.setErrorMsg(truncate(errorMsg, MAX_ERROR_CHARS));
             record.setDurationMs(duration);
             record.setCreateTime(LocalDateTime.now());
             ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
@@ -77,6 +80,17 @@ public class AuditAspect {
         } catch (Exception e) {
             log.warn("audit log save failed: {}", e.getMessage());
         }
+    }
+
+    private static String truncate(String value, int maxChars) {
+        if (value == null || value.length() <= maxChars) {
+            return value;
+        }
+        int end = maxChars - 1;
+        if (end > 0 && Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end) + "…";
     }
 
     private List<Object> safeArgs(Object[] args) {

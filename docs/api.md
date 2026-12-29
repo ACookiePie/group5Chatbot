@@ -117,13 +117,20 @@
 `POST /api/sessions/{id}/chat`、`/regenerate`、`/edit`，SSE 事件见技术文档 6.3，字段待补。
 
 ### 个人中心与设置（4 号）
-`GET/PUT /api/settings`、`GET /api/usage/logs`、`GET /api/usage/summary`，字段待补。
+- GET /api/settings 返回当前用户的 theme（system/light/dark）、active（服务 ID，空串回退平台）、services 数组。PUT /api/settings 提交完整配置，返回脱敏结果。
+- PUT /api/settings/theme 仅更新主题，请求体 `{"theme":"light|dark|system"}`，不受已保存服务模型停用或域名解析状态影响。
+- 服务包含 id、name、baseUrl（公网 HTTPS）、enabled、model（默认）、models（平台模型 ID 数组）、options（模型 ID 对应 alias 与 params）。params 支持 temperature、maxTokens、contextWindow、reasoningEffort。contextWindow 由 2 号接入后用于本地历史裁剪，当前只保存并随 ModelConfig 下发，不传给供应商。key 仅写入，读取时为空串，mask 为脱敏值。保留原地址时空 key 沿用旧密钥，新增或改地址必须提供密钥；保存时仅对新增或 baseUrl 变更的服务重新解析和校验域名。若原服务全部模型下架，前端停用该服务并清空默认选择。提交空模型列表且未更改地址和密钥时，后端保留原服务的加密配置并禁止调用，其他服务仍可独立保存。
+- GET /api/usage/summary 和 GET /api/usage/logs 支持 start、end（yyyy-MM-dd，含首尾日）、model、type（chat/tool）、status（success/error/aborted）。仅查询本人记录，不含 demo。
+- 汇总返回 calls、sessions、messages、prompt、completion、tokens、successes、errors、aborted、daily（dayKey、prompt、completion、tokens、calls）、byModel（model、tokens、calls）和 modelNames。
+- 日志 page 从 1 开始，每页 20 条，返回 list、total、page、size。行字段为 id、createTime、model、requestType、promptTokens、completionTokens、totalTokens、latencyMs、status。dayKey 为 yyyy-MM-dd，时间按库内本地时间返回，例如 2026-12-29T08:00:00。
 
 ### 中药知识库（4 号）
-`GET /api/knowledge`、`GET /api/knowledge/{id}`、`/api/admin/knowledge/**` 写接口，字段待补。
+GET /api/knowledge 和 GET /api/knowledge/{id} 只返回启用且未删除的条目。管理员在 /api/admin/knowledge 使用 GET 列表、POST 新增，追加 /{id} 后 PUT 更新、DELETE 软删除。
+字段为 name（必填，最多 100 字符）、alias、category、nature、meridian、effects、notes、contraindication、source（必填，最多 255 字符）、tags（分隔符为 | 或逗号，每项最多 50 字符）、status（默认启用）。CSV 在前端预览并逐条 POST，同名已删除条目会恢复。
 
 ### 公告（4 号）
-`GET /api/announcements`、`/api/admin/announcements/**`，字段待补。
+GET /api/announcements 按置顶优先返回有效公告。管理员在 /api/admin/announcements 使用 GET 列表、POST 新增，追加 /{id} 后 PUT 更新、DELETE 软删除。
+title（最多 100 字符）与 content 必填，pinned 默认 false，status 默认 true。startTime、endTime 允许为空，采用本地时间格式 2026-12-29T08:00:00，含开始、不含结束。
 
 ### AI 工具（3 号，按技术文档 6.4）
 

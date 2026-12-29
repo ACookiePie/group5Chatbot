@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  Bell, DataLine,
   Box,
   Calendar,
   Collection,
@@ -23,6 +24,9 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const mobileOpen = ref(false)
+import { onMounted } from 'vue'
+import { fetchSettings } from '@/stores/theme'
+onMounted(() => fetchSettings().catch(() => null))
 
 const navItems = computed(() => {
   const items = []
@@ -38,6 +42,12 @@ const navItems = computed(() => {
   items.push({ path: '/service-orders', label: '服务单管理', icon: Tickets })
   items.push({ path: '/inventory', label: '库存管理', icon: Box })
   items.push({ path: '/account', label: '账户设置', icon: Setting })
+  items.push(
+    { path: '/knowledge', label: '中药知识库', icon: Collection },
+    { path: '/announcements', label: '门店公告', icon: Bell },
+    { path: '/usage', label: '项目用量', icon: DataLine },
+    { path: '/settings', label: '偏好设置', icon: Setting },
+  )
   return items
 })
 

@@ -25,7 +25,7 @@ public class AdminStatsService {
         long userCount = count("SELECT COUNT(*) FROM sys_user WHERE deleted = 0");
         long sessionCount = count("SELECT COUNT(*) FROM chat_session WHERE deleted = 0");
         long messageCount = count("SELECT COUNT(*) FROM chat_message");
-        long totalTokens = count("SELECT COALESCE(SUM(total_tokens), 0) FROM usage_log");
+        long totalTokens = count("SELECT COALESCE(SUM(total_tokens), 0) FROM usage_log WHERE request_type IN ('chat','tool')");
         long memberCount = count("SELECT COUNT(*) FROM member WHERE deleted = 0");
         long lowInventoryCount = count(
                 "SELECT COUNT(*) FROM inventory_item WHERE deleted = 0 AND quantity <= safe_stock");
@@ -47,7 +47,7 @@ public class AdminStatsService {
                 + "COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, "
                 + "COALESCE(SUM(completion_tokens), 0) AS completion_tokens, "
                 + "COALESCE(SUM(total_tokens), 0) AS total_tokens "
-                + "FROM usage_log WHERE create_time >= ? AND create_time < ? "
+                + "FROM usage_log WHERE request_type IN ('chat','tool') AND create_time >= ? AND create_time < ? "
                 + "GROUP BY CAST(create_time AS DATE) ORDER BY stat_date";
         Map<LocalDate, AdminTrendPoint> byDate = new HashMap<>();
         jdbcTemplate.query(sql, rs -> {

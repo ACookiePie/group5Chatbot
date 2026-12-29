@@ -19,6 +19,10 @@ const routes = [
     component: () => import('@/layouts/AppLayout.vue'),
     meta: { requiresAuth: true },
     children: [
+      { path: 'settings', component: () => import('@/views/profile/Settings.vue'), meta: { title: '偏好设置' } },
+      { path: 'usage', component: () => import('@/views/profile/Usage.vue'), meta: { title: '项目用量' } },
+      { path: 'knowledge', component: () => import('@/views/knowledge/Catalog.vue'), meta: { title: '中药知识库' } },
+      { path: 'announcements', component: () => import('@/views/knowledge/Catalog.vue'), meta: { title: '门店公告' } },
       {
         path: '',
         name: 'home',
