@@ -195,6 +195,8 @@ cd chatbot
 
 测试：`./mvnw test`（Windows：`mvnw.cmd test`）；当前共 21 个测试（含 `InventoryCoreIntegrationTest`、`InventoryAiIntegrationTest`、`AdminUserIntegrationTest`、`AdminStatsIntegrationTest`、`AdminPlatformConfigIntegrationTest`、`AdminAuditRateLimitIntegrationTest`、`AuthMemberIntegrationTest` 等）。
 
+测试/E2E 使用独立 MySQL 测试库：通过 `TEST_DB_URL` / `TEST_DB_USERNAME` / `TEST_DB_PASSWORD` 配置（默认 `127.0.0.1:3306/herb_store_test`；数据库名必须以 `_test` 结尾，否则启动时会被防护拦截；配置见 `.env.example` 与 `docs/db.md`）。测试启动时会重建测试表，**切勿将 `TEST_DB_URL` 指向 `herb_store`**。
+
 ### 4. 前端
 
 ```bash
