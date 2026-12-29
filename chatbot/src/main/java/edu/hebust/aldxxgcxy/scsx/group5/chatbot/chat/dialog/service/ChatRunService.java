@@ -7,6 +7,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.EditRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.RegenerateRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.entity.ChatMessage;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.entity.ChatSession;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.mapper.ChatMessageMapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.service.ChatMessageService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.service.ChatSessionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
@@ -55,6 +56,7 @@ public class ChatRunService {
 
     private final ChatSessionService sessionService;
     private final ChatMessageService messageService;
+    private final ChatMessageMapper chatMessageMapper;
     private final ModelConfigService modelConfigService;
     private final ChatModelGateway modelGateway;
     private final ChatContextBuilder contextBuilder;
@@ -117,19 +119,16 @@ public class ChatRunService {
         if (request == null || request.getMessageId() == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "messageId 不能为空");
         }
-        ChatMessage target = null;
-        List<ChatMessage> recent = messageService.listRecent(sessionId, 200);
-        for (int i = recent.size() - 1; i >= 0; i--) {
-            if (request.getMessageId().equals(recent.get(i).getId())) {
-                target = recent.get(i);
-                break;
-            }
-        }
-        if (target == null || !userId.equals(target.getUserId())) {
-            throw new BizException(ErrorCode.NOT_FOUND, "消息不存在或已超出可编辑范围");
+        // 直接按 messageId 查询，不受 listRecent 最近 100 条窗口限制。
+        ChatMessage target = chatMessageMapper.selectById(request.getMessageId());
+        if (target == null || !sessionId.equals(target.getSessionId()) || !userId.equals(target.getUserId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "消息不存在");
         }
         if (!"user".equals(target.getRole())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "只能编辑用户消息");
+        }
+        if ("superseded".equals(target.getStatus())) {
+            throw new BizException(ErrorCode.STATE_ERROR, "消息已被替换，不能编辑");
         }
         String content = request.getContent() == null ? "" : request.getContent();
         List<String> imageUrls = request.getImageUrls() == null

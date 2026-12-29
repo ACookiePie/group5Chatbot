@@ -138,6 +138,17 @@ class ChatEditIntegrationTest {
         assertEquals(newAssistantId, ((Number) rows.get(4).get("id")).longValue());
         assertEquals(3, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM usage_log WHERE user_id = ?", Integer.class, user.id()));
+
+        Long supersededUserId = jdbcTemplate.queryForObject(
+                "SELECT id FROM chat_message WHERE session_id = ? AND role = 'user' AND status = 'superseded' "
+                        + "ORDER BY id LIMIT 1", Long.class, sessionId);
+        mockMvc.perform(post("/api/sessions/" + sessionId + "/edit")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJson(Map.of("messageId", supersededUserId, "content", "再编辑旧消息"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(ErrorCode.STATE_ERROR.getCode()));
+        assertEquals(3, gateway.requests().size());
     }
 
     @Test
