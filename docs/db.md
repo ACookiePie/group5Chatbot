@@ -14,7 +14,7 @@
 
 | 表 | 归属 | 说明 |
 | --- | --- | --- |
-| `sys_user` | 1 号 | 用户，`username` 唯一，`pwd_version` 改密、退出、禁用时自增 |
+| `sys_user` | 1 号 | 用户，`username` 唯一，`pwd_version` 改密、退出、禁用时自增；每次请求按数据库当前 `role` 刷新权限 |
 | `login_log` | 1 号 | 登录日志 |
 | `user_setting` | 4 号 | 用户设置，`user_id` 唯一，`api_key_enc` 为 AES-GCM 密文，`api_key_mask` 脱敏串，`ai_services` 为 JSON，存个人 AI 服务列表与模型高级参数（`temperature`、`maxTokens`、`reasoningEffort`、`contextWindow`） |
 | `platform_config` | 5 号维护 / 6 号读取 | 键值配置，键：`default_model`、`models`、`register_enabled`、`platform_base_url`、`platform_api_key_enc`、`platform_api_key_mask`、`token_epoch` |
@@ -28,7 +28,7 @@
 | `tool_call_log` | 6 号 | 工具调用日志，参数与结果脱敏截断 |
 | `herb_knowledge` | 4 号数据 / 6 号检索 | 知识条目，`name` 唯一，全文索引 `ft_herb(name, alias, effects, notes, contraindication) WITH PARSER ngram` |
 | `herb_tag`、`herb_knowledge_tag` | 4 号 | 标签与关联 |
-| `member` | 1 号 | 会员，`phone` 唯一 |
+| `member` | 1 号 | 会员，`phone` 唯一；字段 `name/phone/gender/age/level/tags/remark` |
 | `appointment` | 3 号 | 预约，`status`：`PENDING`、`CONFIRMED`、`DONE`、`CANCELLED` |
 | `service_order` | 3 号 | 服务单，`status`：`IN_PROGRESS`、`DONE`、`CANCELLED` |
 | `inventory_item` | 5 号 | 库存条目，`uk_item(name, spec)` |
@@ -47,3 +47,11 @@
 | `V001__init.sql` | 一键初始化：删除并重建 `herb_store`，建 23 张表，写入 23 张表的演示数据与初始账号，可反复执行 |
 
 内置账号：`admin` / `admin123`（管理员）、`test` / `test123`（测试人员）、`wang` / `123456`（店员）。脚本每次执行都会清空整个库并重建这三个账号与全部演示数据。
+
+会员删除规则：`member.deleted = 1`，同时把手机号改为 `D + id`，允许该手机号重新建档。`member.tags` 使用英文逗号分隔存储，接口层使用字符串数组。
+
+认证约定：`sys_user.password` 存 BCrypt 哈希；`pwd_version` 在改密、退出时递增；`status=1` 正常、`0` 停用。`login_log.result=1` 成功、`0` 失败。
+
+登录限流查询使用 `login_log` 的 `idx_login_rate(username, ip, result, create_time)` 索引；不重建数据的已有库执行 `chatbot/src/main/resources/db/upgrade/20261229_login_rate_index.sql` 一次。
+
+测试与本地演示使用 H2 兼容初始化脚本；标准 MySQL 部署执行 `V001__init.sql`。

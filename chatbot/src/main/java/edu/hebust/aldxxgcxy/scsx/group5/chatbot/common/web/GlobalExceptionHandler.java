@@ -2,15 +2,22 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web;
 
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @Slf4j
 @RestControllerAdvice
@@ -32,14 +39,31 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class,
-            IllegalArgumentException.class})
+            ConstraintViolationException.class, HandlerMethodValidationException.class,
+            HttpMessageNotReadableException.class, IllegalArgumentException.class})
     public ResponseEntity<R<Void>> handleParam(Exception e) {
-        return ResponseEntity.status(400).body(R.fail(ErrorCode.BAD_REQUEST.getCode(), e.getMessage()));
+        log.debug("request parameter validation failed: {}", e.getMessage());
+        return ResponseEntity.status(400).body(R.fail(ErrorCode.BAD_REQUEST));
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<R<Void>> handleDenied(AccessDeniedException e) {
         return ResponseEntity.status(403).body(R.fail(ErrorCode.FORBIDDEN));
+    }
+
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<R<Void>> handleNotFound(Exception e) {
+        return ResponseEntity.status(404).body(R.fail(ErrorCode.NOT_FOUND));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<R<Void>> handleMethodNotAllowed(HttpRequestMethodNotSupportedException e) {
+        return ResponseEntity.status(405).body(R.fail(ErrorCode.METHOD_NOT_ALLOWED));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<R<Void>> handleConflict(DataIntegrityViolationException e) {
+        return ResponseEntity.status(409).body(R.fail(ErrorCode.CONFLICT));
     }
 
     @ExceptionHandler(Exception.class)

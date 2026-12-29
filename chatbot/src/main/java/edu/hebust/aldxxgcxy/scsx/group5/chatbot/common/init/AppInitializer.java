@@ -9,6 +9,9 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+import java.nio.charset.StandardCharsets;
 
 @Slf4j
 @Component
@@ -19,7 +22,7 @@ public class AppInitializer implements ApplicationRunner {
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
 
-    @Value("${app.init.admin-password:admin123}")
+    @Value("${app.init.admin-password:}")
     private String adminPassword;
 
     @Override
@@ -30,18 +33,31 @@ public class AppInitializer implements ApplicationRunner {
         } catch (Exception e) {
             log.warn("rotate token_epoch failed: {}", e.getMessage());
         }
-        try {
-            Integer count = jdbcTemplate.queryForObject(
-                    "select count(*) from sys_user where role = 'admin' and deleted = 0", Integer.class);
-            if (count != null && count == 0) {
+        Integer count = jdbcTemplate.queryForObject(
+                "select count(*) from sys_user where role = 'admin' and deleted = 0", Integer.class);
+        if (count != null && count == 0) {
+            if (!StringUtils.hasText(adminPassword)) {
+                throw new IllegalStateException(
+                        "INIT_ADMIN_PASSWORD is required when no active admin account exists");
+            }
+            if (adminPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
+                throw new IllegalStateException("INIT_ADMIN_PASSWORD must not exceed 72 UTF-8 bytes");
+            }
+            String encodedPassword = passwordEncoder.encode(adminPassword);
+            int restored = jdbcTemplate.update(
+                    "update sys_user set deleted = 0, role = 'admin', status = 1, password = ?, "
+                            + "nickname = case when nickname = '' then '管理员' else nickname end, "
+                            + "pwd_version = pwd_version + 1, update_time = now() where username = ?",
+                    encodedPassword, "admin");
+            if (restored == 0) {
                 jdbcTemplate.update(
                         "insert into sys_user(username, password, nickname, role, status, pwd_version, create_time, update_time, deleted) "
                                 + "values(?, ?, ?, 'admin', 1, 0, now(), now(), 0)",
-                        "admin", passwordEncoder.encode(adminPassword), "管理员");
+                        "admin", encodedPassword, "管理员");
                 log.info("initial admin account created, username=admin");
+            } else {
+                log.info("existing admin account restored, username=admin");
             }
-        } catch (Exception e) {
-            log.warn("init admin skipped: {}", e.getMessage());
         }
     }
 }

@@ -24,6 +24,7 @@
 | 40300 | 403 | 无权限 |
 | 40301 | 403 | 越权访问他人资源 |
 | 40400 | 404 | 资源不存在 |
+| 40500 | 405 | 请求方法不支持 |
 | 40900 | 409 | 唯一值冲突 |
 | 40901 | 409 | 状态流转非法 |
 | 42900 | 429 | 触发限流 |
@@ -53,8 +54,8 @@
 | 审计 | `@AuditLog(module="MEMBER", action="DELETE")` | 切面写 `audit_log`，参数脱敏 |
 | 当前用户 | 控制器参数 `@CurrentUser LoginUser user` | 取 `userId`、`username`、`role` |
 | 统一响应 | `R.ok(data)`、`R.fail(ErrorCode)` | 业务异常抛 `BizException` |
-| token | 实现 `TokenService`（1 号） | `parse(token)` 返回 `LoginUser`，失败抛 `BizException(40101/40102)` |
-| 用户状态 | 实现 `UserAuthStateProvider`（1 号） | 过滤器用它校验账号状态与 `pwd_version` |
+| token | `JwtTokenService`（1 号已实现） | JJWT HS256；携带 `pwdVersion` 与 `epoch`，`parse(token)` 返回 `LoginUser` |
+| 用户状态 | `UserAuthStateProviderImpl`（1 号已实现） | 过滤器用它校验账号 `status`、`pwd_version`，并以数据库当前 `role` 刷新权限 |
 | 用户模型配置 | 实现 `UserModelConfigProvider`（4 号） | 返回 `ModelConfig(baseUrl, apiKey, model, params)`，`params` 取自 `user_setting.ai_services` 的默认服务，可为 null |
 | 写操作执行 | 实现 `ActionHandler`（1、3、5 号） | `actionType()` 返回类型，`execute(PendingAction)` 真正写库 |
 | 待确认写操作 | `PendingActionService.propose/get/confirm/reject` | 5 分钟过期，CAS 幂等 |
@@ -65,7 +66,21 @@
 ## 5. 各模块接口（待负责人补充）
 
 ### 认证与账户（1 号）
-`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/user/me`、`PUT /api/user/profile`、`PUT /api/user/password`，字段待补。
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/auth/register` | 公开 | 注册并返回 JWT 与用户信息 |
+| POST | `/api/auth/login` | 公开 | 登录，返回 JWT、过期时间、用户信息，并写 `login_log` |
+| POST | `/api/auth/logout` | 登录 | `pwd_version + 1`，已有 token 失效 |
+| GET | `/api/user/me` | 登录 | 当前用户信息，不含密码 |
+| PUT | `/api/user/profile` | 登录 | 修改 `nickname`、`avatar`、`phone` |
+| PUT | `/api/user/password` | 登录 | 校验原密码；改密后 `pwd_version + 1`，旧 token 失效 |
+
+- 注册：`{ username, password, nickname?, phone? }`；用户名 4-32 位字母/数字/下划线，密码 8-64 位且含字母和数字。
+- 登录响应：`{ token, tokenType:"Bearer", expiresAt, user:{ id, username, nickname, avatar, phone, role, status, lastLoginTime, createTime } }`。
+- 角色 `admin` / `user`；状态 `1` 正常、`0` 停用。
+- 登录默认按“用户名 + IP”限制最近 60 秒最多 10 次失败，超限返回 `429 / 42900`；可通过 `LOGIN_MAX_FAILURES` 与 `LOGIN_FAILURE_WINDOW_SECONDS` 调整。
+- 转发 IP 仅在请求来自 `TRUSTED_PROXIES` 白名单时采信，默认仅信任 `127.0.0.1`、`::1`。
 
 ### 会话管理（3 号）
 `GET/POST /api/sessions`、`PUT /api/sessions/{id}`、`DELETE /api/sessions/{id}`、`GET /api/sessions/{id}/messages`，字段待补。
@@ -83,7 +98,22 @@
 `GET /api/announcements`、`/api/admin/announcements/**`，字段待补。
 
 ### 会员（1 号）
-`/api/members/**`，字段待补。
+
+会员档案仅管理员可维护，统一走 `/api/admin/members/**`；普通用户返回 40300。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/members` | 分页搜索，参数 `keyword`、`gender`、`level`、`page`、`size` |
+| GET | `/api/admin/members/{id}` | 会员详情 |
+| POST | `/api/admin/members` | 新建会员，写审计日志 |
+| PUT | `/api/admin/members/{id}` | 更新会员，写审计日志 |
+| DELETE | `/api/admin/members/{id}` | 逻辑删除并释放手机号唯一约束，写审计日志 |
+
+- 字段：`name`、`phone`、`gender`、`age`、`level`、`tags[]`、`remark`。
+- `keyword` 按字面匹配姓名、手机号、标签、备注，`%`、`_` 不作为通配符。
+- 分页响应沿用公共 `{ list, total, page, size }`。
+- 删除后同一手机号可重新建档。
+- AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，只读、最多 20 条，手机号脱敏，不返回备注。
 
 ### 预约与服务单（3 号）
 `/api/appointments/**`、`/api/service-orders/**`，字段待补。

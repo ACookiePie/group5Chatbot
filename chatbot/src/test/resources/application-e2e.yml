@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:group5e2e;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+      schema-locations: classpath:db/demo/schema.sql
+      data-locations: classpath:db/demo/data.sql
+
+app:
+  jwt:
+    secret: group5-e2e-jwt-secret-key-for-test-classpath-only
+    expire-hours: 24
+  crypto:
+    key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  init:
+    admin-password: Admin@12345

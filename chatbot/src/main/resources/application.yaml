@@ -48,4 +48,8 @@ app:
     default-model: ${LLM_MODEL:}
     timeout-seconds: 60
   init:
-    admin-password: ${INIT_ADMIN_PASSWORD:admin123}
+    admin-password: ${INIT_ADMIN_PASSWORD:}
+  security:
+    trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1,0:0:0:0:0:0:0:1}
+    login-max-failures: ${LOGIN_MAX_FAILURES:10}
+    login-failure-window-seconds: ${LOGIN_FAILURE_WINDOW_SECONDS:60}
