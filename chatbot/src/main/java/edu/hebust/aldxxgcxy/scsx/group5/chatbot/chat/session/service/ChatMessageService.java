@@ -1,0 +1,162 @@
+package edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.dto.MessageResponse;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.entity.ChatMessage;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.mapper.ChatMessageMapper;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageResult;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class ChatMessageService {
+
+    private static final Set<String> FINAL_STATUS = Set.of("success", "aborted", "error", "superseded");
+
+    private final ChatMessageMapper messageMapper;
+    private final ChatSessionService sessionService;
+
+    /**
+     * 消息历史分页：按消息 id 倒序返回，前端渲染时再正序展示。
+     */
+    public PageResult<MessageResponse> listHistory(Long sessionId, Long userId, long page, long size) {
+        sessionService.requireOwned(sessionId, userId);
+        long p = ChatSessionService.normalizePage(page);
+        long s = ChatSessionService.normalizeSize(size);
+        IPage<ChatMessage> result = messageMapper.selectPage(new Page<>(p, s),
+                new LambdaQueryWrapper<ChatMessage>()
+                        .eq(ChatMessage::getSessionId, sessionId)
+                        .orderByDesc(ChatMessage::getId));
+        List<MessageResponse> list = result.getRecords().stream().map(MessageResponse::from).toList();
+        return PageResult.of(list, result.getTotal(), p, s);
+    }
+
+    /**
+     * 供 2 号组装上下文：取最近 limit 条未被替换的消息，按 id 正序返回。
+     */
+    public List<ChatMessage> listRecent(Long sessionId, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        List<ChatMessage> desc = messageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getSessionId, sessionId)
+                .ne(ChatMessage::getStatus, "superseded")
+                .orderByDesc(ChatMessage::getId)
+                .last("LIMIT " + safeLimit));
+        List<ChatMessage> asc = new ArrayList<>(desc);
+        Collections.reverse(asc);
+        return asc;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage appendUserMessage(Long sessionId, Long userId, String content, String model,
+                                         List<String> imageUrls) {
+        LocalDateTime now = LocalDateTime.now();
+        ChatMessage msg = new ChatMessage();
+        msg.setSessionId(sessionId);
+        msg.setUserId(userId);
+        msg.setRole("user");
+        msg.setContent(content == null ? "" : content);
+        msg.setModel(model == null ? "" : model.trim());
+        msg.setImageUrls(imageUrls == null || imageUrls.isEmpty() ? null : JsonUtil.toJson(imageUrls));
+        msg.setPromptTokens(0);
+        msg.setCompletionTokens(0);
+        msg.setStatus("success");
+        msg.setSeq(messageMapper.nextSeq(sessionId));
+        msg.setCreateTime(now);
+        msg.setUpdateTime(now);
+        messageMapper.insert(msg);
+        sessionService.touch(sessionId, msg.getModel());
+        sessionService.autoTitleIfDefault(sessionId, content);
+        return msg;
+    }
+
+    /**
+     * 流式开始前先落一条 streaming 的助手消息，拿到 messageId 后再更新。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage appendAssistantMessage(Long sessionId, Long userId, String model) {
+        LocalDateTime now = LocalDateTime.now();
+        ChatMessage msg = new ChatMessage();
+        msg.setSessionId(sessionId);
+        msg.setUserId(userId);
+        msg.setRole("assistant");
+        msg.setContent("");
+        msg.setModel(model == null ? "" : model.trim());
+        msg.setPromptTokens(0);
+        msg.setCompletionTokens(0);
+        msg.setStatus("streaming");
+        msg.setSeq(messageMapper.nextSeq(sessionId));
+        msg.setCreateTime(now);
+        msg.setUpdateTime(now);
+        messageMapper.insert(msg);
+        sessionService.touch(sessionId, msg.getModel());
+        return msg;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage updateAssistantMessage(Long messageId, String content, String status, String errorMsg,
+                                              Integer promptTokens, Integer completionTokens,
+                                              List<Map<String, Object>> references) {
+        if (messageId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "messageId 不能为空");
+        }
+        String finalStatus = status == null || status.isBlank() ? "success" : status.trim();
+        if (!FINAL_STATUS.contains(finalStatus)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "非法消息状态: " + finalStatus);
+        }
+        ChatMessage existing = messageMapper.selectById(messageId);
+        if (existing == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "消息不存在");
+        }
+        ChatMessage upd = new ChatMessage();
+        upd.setId(messageId);
+        if (content != null) {
+            upd.setContent(content);
+        }
+        upd.setStatus(finalStatus);
+        if (errorMsg != null) {
+            upd.setErrorMsg(errorMsg.length() > 500 ? errorMsg.substring(0, 500) : errorMsg);
+        }
+        if (promptTokens != null) {
+            upd.setPromptTokens(Math.max(0, promptTokens));
+        }
+        if (completionTokens != null) {
+            upd.setCompletionTokens(Math.max(0, completionTokens));
+        }
+        if (references != null) {
+            upd.setReferencesJson(references.isEmpty() ? null : JsonUtil.toJson(references));
+        }
+        upd.setUpdateTime(LocalDateTime.now());
+        messageMapper.updateById(upd);
+        return messageMapper.selectById(messageId);
+    }
+
+    /**
+     * 编辑重发 / 重新生成时把指定消息之后的消息标记为 superseded。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int supersedeFrom(Long sessionId, Long afterMessageId) {
+        if (sessionId == null || afterMessageId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "sessionId 与 messageId 不能为空");
+        }
+        ChatMessage upd = new ChatMessage();
+        upd.setStatus("superseded");
+        upd.setUpdateTime(LocalDateTime.now());
+        return messageMapper.update(upd, new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getSessionId, sessionId)
+                .gt(ChatMessage::getId, afterMessageId)
+                .ne(ChatMessage::getStatus, "superseded"));
+    }
+}
