@@ -121,7 +121,7 @@
 | --- | --- | --- | --- |
 | POST | `/api/sessions/{id}/chat` | `{ content, model?, imageUrls? }` | `content` 与 `imageUrls` 至少一项非空；`imageUrls` 为 `/api/upload/image` 返回的 URL 数组；`model` 省略时使用会话或平台默认模型；携带图片时模型必须具有 `vision` 能力 |
 | POST | `/api/sessions/{id}/regenerate` | `{ model? }` | 重新生成最后一条助手回复：旧助手消息置 `superseded`，复用最后一条未被替换的用户消息重新执行对话流水线 |
-| POST | `/api/sessions/{id}/edit` | `{ messageId, content, model?, imageUrls? }` | `messageId` 为目标用户消息；更新内容/图片并将该消息之后的消息置 `superseded`，再从该消息重新生成；`model` 省略时沿用会话模型 |
+| POST | `/api/sessions/{id}/edit` | `{ messageId, content, model?, imageUrls? }` | `messageId` 为目标用户消息；更新内容/图片并将该消息之后的消息置 `superseded`，再从该消息重新生成；`model` 省略时沿用会话模型；`imageUrls` 省略时沿用原消息图片，传 `[]` 清空图片 |
 
 SSE 事件（`event:` + 单行 JSON `data:`）：
 
