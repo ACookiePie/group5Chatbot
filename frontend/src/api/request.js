@@ -32,6 +32,11 @@ request.interceptors.request.use((config) => {
 
 let authNotified = false
 
+function isCredentialRequest(config) {
+  const url = config?.url || ''
+  return url.startsWith('/auth/login') || url.startsWith('/auth/register')
+}
+
 function handleError(code, message) {
   if ([40100, 40101, 40102].includes(code)) {
     if (authNotified) return
@@ -55,6 +60,9 @@ request.interceptors.response.use(
     const body = response.data
     if (body && typeof body === 'object' && 'code' in body) {
       if (body.code === 0) return body.data
+      if (isCredentialRequest(response.config)) {
+        return Promise.reject(new ApiError(body.code, body.message))
+      }
       handleError(body.code, body.message)
       return Promise.reject(new ApiError(body.code, body.message))
     }
@@ -65,6 +73,9 @@ request.interceptors.response.use(
     const body = error.response?.data
     const code = body?.code ?? status ?? -1
     const message = body?.message || (status ? `请求失败(${status})` : '网络异常，请检查网络或稍后重试')
+    if (isCredentialRequest(error.config)) {
+      return Promise.reject(new ApiError(code, message))
+    }
     handleError(code, message)
     return Promise.reject(new ApiError(code, message))
   }

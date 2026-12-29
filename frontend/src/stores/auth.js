@@ -45,8 +45,10 @@ export const useAuthStore = defineStore('auth', {
       try {
         this.user = await authApi.getCurrentUser()
         return true
-      } catch {
-        this.clearSession()
+      } catch (error) {
+        if ([40100, 40101, 40102].includes(Number(error?.code))) {
+          this.clearSession()
+        }
         return false
       } finally {
         this.initialized = true

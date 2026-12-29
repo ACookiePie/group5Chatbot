@@ -21,10 +21,8 @@ const routes = [
     children: [
       {
         path: '',
-        redirect: () => {
-          const auth = useAuthStore()
-          return auth.isAdmin ? '/members' : '/account'
-        },
+        name: 'home',
+        component: { render: () => null },
       },
       {
         path: 'members',
@@ -64,6 +62,9 @@ router.beforeEach(async (to) => {
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  if (to.name === 'home') {
+    return auth.isAdmin ? { name: 'members' } : { name: 'account' }
   }
   if (to.meta.guestOnly && auth.isAuthenticated) {
     return auth.isAdmin ? { name: 'members' } : { name: 'account' }

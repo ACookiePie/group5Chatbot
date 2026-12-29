@@ -156,8 +156,8 @@ async function saveMember() {
     }
     dialogVisible.value = false
     await fetchMembers()
-  } catch (error) {
-    ElMessage.error(error.message || '保存失败，请稍后重试')
+  } catch {
+    // 公共请求层已统一展示错误信息。
   } finally {
     saving.value = false
   }
@@ -183,8 +183,8 @@ async function removeMember(row) {
     ElMessage.success('会员档案已删除')
     if (rows.value.length === 1 && query.page > 1) query.page -= 1
     await fetchMembers()
-  } catch (error) {
-    ElMessage.error(error.message || '删除失败，请稍后重试')
+  } catch {
+    // 公共请求层已统一展示错误信息。
   }
 }
 

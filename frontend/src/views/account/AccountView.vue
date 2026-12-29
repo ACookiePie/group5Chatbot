@@ -79,8 +79,8 @@ async function saveProfile() {
       phone: profileForm.phone.trim(),
     })
     ElMessage.success('个人资料已更新')
-  } catch (error) {
-    ElMessage.error(error.message || '保存失败，请稍后重试')
+  } catch {
+    // 公共请求层已统一展示错误信息。
   } finally {
     savingProfile.value = false
   }
@@ -97,8 +97,8 @@ async function savePassword() {
     })
     ElMessage.success('密码已修改，请使用新密码重新登录')
     await router.replace({ name: 'login' })
-  } catch (error) {
-    ElMessage.error(error.message || '密码修改失败，请稍后重试')
+  } catch {
+    // 公共请求层已统一展示错误信息。
   } finally {
     savingPassword.value = false
   }
