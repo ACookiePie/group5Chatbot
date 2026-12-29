@@ -125,7 +125,7 @@
 
 SSE 事件（`event:` + 单行 JSON `data:`）：
 
-- `start`：`{ messageId, sessionId, model }`，建立流后立即发送；id 为数字。
+- `start`：`{ messageId, userMessageId, sessionId, model }`，建立流后立即发送；`messageId` 为本次助手消息 id（数字），`userMessageId` 为当前用户消息 id（`/chat` 为新落库的用户消息，`/regenerate`、`/edit` 为被重跑的用户消息），用于前端替换本地临时 id。
 - `delta`：`{ content }`，文本增量。
 - `tool_call`：`{ name, status: "start"|"done", args?, durationMs?, summary? }`。
 - `reference`：`{ items: [{ knowledgeId, name, summary, source }] }`。
