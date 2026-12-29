@@ -1,0 +1,45 @@
+# 表结构说明（docs/db.md）
+
+> 建表语句以 `chatbot/src/main/resources/db/migration/V001__init_schema.sql` 为准，本文只做索引式说明。表结构变更写新的编号脚本并同步本文。
+> 版本：v0.1（2026-12-29）
+
+## 通用规范
+
+- 主键 `id BIGINT AUTO_INCREMENT`，不建物理外键
+- 公共字段 `create_time`、`update_time`，可编辑业务表加 `deleted`、`create_by`
+- 枚举存字符串（如 `PENDING`），日志类表只追加
+- 字符集 `utf8mb4`，库名 `herb_store`
+
+## 表清单
+
+| 表 | 归属 | 说明 |
+| --- | --- | --- |
+| `sys_user` | 1 号 | 用户，`username` 唯一，`pwd_version` 改密、退出、禁用时自增 |
+| `login_log` | 1 号 | 登录日志 |
+| `user_setting` | 4 号 | 用户设置，`user_id` 唯一，`api_key_enc` 为 AES-GCM 密文，`api_key_mask` 脱敏串 |
+| `platform_config` | 5 号维护 / 6 号读取 | 键值配置，键：`default_model`、`models`、`register_enabled`、`platform_base_url`、`platform_api_key_enc`、`platform_api_key_mask`、`token_epoch` |
+| `rate_limit_rule` | 5 号维护 / 6 号读取 | 限流规则，维度 `chat:perMinute`、`chat:perDay` |
+| `rate_request_log` | 6 号 | 分钟级滑动窗口日志，只追加，定时清理 1 小时前数据 |
+| `user_daily_quota` | 6 号 | 每日配额，主键 `(user_id, stat_date)` |
+| `chat_session` | 3 号 | 会话，`pinned`、`archived`、`deleted` |
+| `chat_message` | 3 号 | 消息，`status`：`success`、`aborted`、`error`、`superseded`、`streaming`，`references_json` 存引用 |
+| `usage_log` | 2 号写 / 4 号查 | 用量日志，`status`、`request_type`（chat、tool） |
+| `pending_action` | 6 号服务 | 待确认写操作，`status`：`PROPOSED`、`CONFIRMED`、`EXECUTED`、`REJECTED`、`EXPIRED`、`FAILED`，`idempotency_key` 唯一 |
+| `tool_call_log` | 6 号 | 工具调用日志，参数与结果脱敏截断 |
+| `herb_knowledge` | 4 号数据 / 6 号检索 | 知识条目，`name` 唯一，全文索引 `ft_herb(name, alias, effects, notes, contraindication) WITH PARSER ngram` |
+| `herb_tag`、`herb_knowledge_tag` | 4 号 | 标签与关联 |
+| `member` | 1 号 | 会员，`phone` 唯一 |
+| `appointment` | 3 号 | 预约，`status`：`PENDING`、`CONFIRMED`、`DONE`、`CANCELLED` |
+| `service_order` | 3 号 | 服务单，`status`：`IN_PROGRESS`、`DONE`、`CANCELLED` |
+| `inventory_item` | 5 号 | 库存条目，`uk_item(name, spec)` |
+| `inventory_flow` | 5 号 | 库存流水，`flow_type`：`IN`、`OUT`、`ADJUST` |
+| `announcement` | 4 号 | 公告，`status=1` 且在有效期内才展示 |
+| `audit_log` | 6 号写 / 5 号查 | 审计日志 |
+| `upload_file` | 6 号 | 上传文件元数据 |
+
+## 迁移脚本
+
+| 脚本 | 内容 |
+| --- | --- |
+| `V001__init_schema.sql` | 全部建表与索引 |
+| `V002__seed_data.sql` | 平台配置、限流默认规则、5 条演示中药条目，可重复执行 |
