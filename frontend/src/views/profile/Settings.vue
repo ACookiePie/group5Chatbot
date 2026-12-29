@@ -5,14 +5,15 @@ import { Search, Plus, Setting, ArrowRight } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import ModelSelector from "@/components/ModelSelector.vue";
 import request from "@/api/request";
-import { fetchSettings, saveSettings } from "@/stores/theme";
+import { fetchSettings, saveSettings, saveTheme } from "@/stores/theme";
 
 const data = ref(),
   models = ref([]),
   search = ref(""),
   saving = ref(false),
   current = ref(null),
-  failed = ref(false);
+  failed = ref(false),
+  pruneNotice = ref("");
 const active = computed(() =>
   data.value?.services.find((s) => s.id === data.value.active),
 );
@@ -36,8 +37,25 @@ const visible = computed(() =>
 );
 function show(settings) {
   for (const s of settings.services) s.models ??= s.model ? [s.model] : [];
+  pruneNotice.value = "";
   data.value = settings;
-
+}
+function reconcileModels() {
+  if (!data.value) return;
+  const names = new Set(models.value.map((m) => m.name));
+  const removed = [];
+  for (const s of data.value.services) {
+    const gone = s.models.filter((id) => !names.has(id));
+    if (!gone.length) continue;
+    s.models = s.models.filter((id) => names.has(id));
+    s.options ??= {};
+    for (const id of gone) delete s.options[id];
+    if (gone.includes(s.model)) s.model = s.models[0] || "";
+    removed.push(`${s.name}（${gone.join("、")}）`);
+  }
+  pruneNotice.value = removed.length
+    ? `平台已停用模型 ${removed.join("；")}，已从本地配置移除，请确认默认模型后保存。`
+    : "";
 }
 async function load() {
   failed.value = false;
@@ -48,6 +66,7 @@ async function load() {
     ]);
     models.value = catalog.models || [];
     show(settings);
+    reconcileModels();
   } catch {
     failed.value = true;
   }
@@ -55,6 +74,7 @@ async function load() {
 onMounted(load);
 async function refreshModels() {
   models.value = (await request.get("/models")).models || [];
+  reconcileModels();
   ElMessage.success("已更新平台模型列表");
 }
 function edit(s) {
@@ -90,9 +110,29 @@ async function save(next) {
     saving.value = false;
   }
 }
+async function changeTheme(theme) {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    const result = await saveTheme(theme);
+    data.value = { ...data.value, theme: result.theme };
+    ElMessage.success("已保存");
+  } catch {
+    // 请求层已统一提示错误
+  } finally {
+    saving.value = false;
+  }
+}
 async function submit() {
   const s = current.value;
   s.name = s.name.trim();
+  const disabled = s.models.filter(
+    (id) => !models.value.some((m) => m.name === id),
+  );
+  if (disabled.length)
+    return ElMessage.warning(
+      "平台已停用模型 " + disabled.join("、") + "，请移除后再保存",
+    );
   if (s.models.length !== choices(s).length)
     return ElMessage.warning("请移除平台已停用的模型");
   for (const id of s.models) {
@@ -161,13 +201,17 @@ function choose(model) {
     <header><h2>偏好设置</h2></header>
     <el-button v-if="failed" @click="load">重新加载</el-button>
     <template v-if="data">
+      <el-alert
+        v-if="pruneNotice"
+        :title="pruneNotice"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
       <el-card shadow="never"
         ><header>
           <strong>主题偏好</strong>
-          <el-radio-group
-            :model-value="data.theme"
-            @change="(theme) => save({ ...data, theme })"
-          >
+          <el-radio-group :model-value="data.theme" @change="changeTheme">
             <el-radio-button
               v-for="(label, k) in {
                 system: '跟随系统',

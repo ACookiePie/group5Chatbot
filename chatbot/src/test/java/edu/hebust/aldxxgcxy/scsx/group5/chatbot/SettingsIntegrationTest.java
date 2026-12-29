@@ -71,7 +71,7 @@ class SettingsIntegrationTest {
         String payload="""
             {"theme":"system","active":"b","services":[
             {"id":"a","name":"first","baseUrl":"https://1.1.1.1","enabled":true,"model":"sample","key":"sample-secret-1111"},
-            {"id":"b","name":"second","baseUrl":"https://8.8.8.8","enabled":true,"model":"sample","key":"sample-secret-2222","models":["sample","other"],"options":{"sample":{"alias":"A","params":{"reasoningEffort":"low"}},"other":{"alias":"B","params":{"temperature":0.7}}}}]}
+            {"id":"b","name":"second","baseUrl":"https://8.8.8.8","enabled":true,"model":"sample","key":"sample-secret-2222","models":["sample","other"],"options":{"sample":{"alias":"A","params":{"reasoningEffort":"low"}},"other":{"alias":"B","params":{"temperature":0.7,"maxTokens":4096,"contextWindow":8192}}}}]}
             """;
         var response=mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(jsonPath("$.code").value(0))
@@ -83,13 +83,14 @@ class SettingsIntegrationTest {
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload.replace("sample-secret-2222","")))
             .andExpect(jsonPath("$.code").value(0));
-        for(String host : java.util.List.of("127.0.0.1","100.64.0.1","198.18.1.1","0.1.1.1","[::1]")) {
+        for(String host : java.util.List.of("127.0.0.1","100.64.0.1","198.18.1.1","192.31.196.1","192.52.193.1","192.175.48.1","0.1.1.1","[::1]")) {
             mockMvc.perform(put("/api/settings").header("Authorization",auth)
                 .contentType(MediaType.APPLICATION_JSON).content(payload.replace("1.1.1.1",host)))
                 .andExpect(jsonPath("$.code").value(40001));
         }
         assertThat(provider.load(uid).apiKey()).isEqualTo("sample-secret-2222");
         assertThat(provider.load(uid,"other").params().temperature()).isEqualTo(0.7);
+        assertThat(provider.load(uid,"other").params().contextWindow()).isEqualTo(8192);
         assertThatThrownBy(() -> provider.load(uid,"custom")).isInstanceOf(BizException.class);
         assertThat(response).contains("\"alias\":\"B\"");
         assertThat(provider.load(uid).params().reasoningEffort()).isEqualTo("low");
@@ -152,7 +153,50 @@ class SettingsIntegrationTest {
         var client=edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.PublicEndpoint.client(java.time.Duration.ofSeconds(2));
         assertThat(client.followRedirects()).isFalse();
         assertThat(client.followSslRedirects()).isFalse();
-        assertThatThrownBy(() -> client.dns().lookup("127.0.0.1")).isInstanceOf(java.net.UnknownHostException.class);
+        for(String host : java.util.List.of("127.0.0.1","100.64.0.1","198.18.1.1",
+                "192.31.196.1","192.52.193.1","192.175.48.1","0.1.1.1")) {
+            assertThatThrownBy(() -> client.dns().lookup(host)).isInstanceOf(java.net.UnknownHostException.class);
+        }
+    }
+
+    @Test void settingsDecouplingAndTruncatedAudit() throws Exception {
+        String auth="Bearer "+login("admin","admin123");
+        long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
+        String stale= """
+            {"theme":"light","active":"s1","services":[{"id":"s1","name":"stale","baseUrl":"https://192.0.2.1","enabled":true,"key":"old-key","mask":"****","model":"removed","models":["removed"],"options":{"removed":{"alias":"","params":{}}}}]}
+            """.trim();
+        db.update("insert into user_setting(user_id,theme,ai_services) values(?, 'light', ?) on duplicate key update theme='light', ai_services=values(ai_services)",uid,stale);
+        mockMvc.perform(put("/api/settings/theme").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"theme\":\"dark\"}"))
+            .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.theme").value("dark"));
+        String payload= """
+            {"theme":"dark","active":"s1","services":[{"id":"s1","name":"stale","baseUrl":"https://192.0.2.1","enabled":true,"key":"new-secret-1234","model":"removed","models":["removed"],"options":{"removed":{"alias":"","params":{}}}}]}
+            """.trim();
+        mockMvc.perform(put("/api/settings").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(payload))
+            .andExpect(jsonPath("$.code").value(40001));
+        db.update("insert into platform_config(config_key,config_value) values('models',?) on duplicate key update config_value=values(config_value)",
+            """
+            [{"name":"removed","label":"removed","vision":false,"tools":false}]
+            """.trim());
+        mockMvc.perform(put("/api/settings").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("192.0.2.1","192.0.2.2")))
+            .andExpect(jsonPath("$.code").value(40001));
+        mockMvc.perform(put("/api/settings").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(payload))
+            .andExpect(jsonPath("$.code").value(0));
+        assertThat(provider.load(uid).apiKey()).isEqualTo("new-secret-1234");
+
+        String big="药".repeat(21800);
+        String name="big-"+java.util.UUID.randomUUID();
+        mockMvc.perform(post("/api/admin/knowledge").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content("""
+                {"name":"%s","source":"fixture","effects":"%s"}
+                """.formatted(name,big)))
+            .andExpect(jsonPath("$.code").value(0));
+        String masked=db.queryForObject("select params_masked from audit_log where module='KNOWLEDGE' and action='CREATE' order by id desc limit 1",String.class);
+        assertThat(masked).isNotNull();
+        assertThat(masked.length()).isLessThanOrEqualTo(4000);
     }
 
     @Test void rejectNonAdmin() throws Exception {

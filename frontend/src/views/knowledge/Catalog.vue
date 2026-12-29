@@ -108,18 +108,24 @@ async function save(r) {
     edit.value = null;
     await load();
     ElMessage.success("已保存");
+  } catch {
+    // 请求层已统一提示错误
   } finally {
     busy.value = false;
   }
 }
 async function remove(r) {
   if (
-    await ElMessageBox.confirm(
+    !(await ElMessageBox.confirm(
       "确定删除「" + (r.name || r.title) + "」吗？",
-    ).catch(() => false)
-  ) {
+    ).catch(() => false))
+  )
+    return;
+  try {
     await request.delete(endpoint.value + "/" + r.id);
     await load();
+  } catch {
+    // 请求层已统一提示错误
   }
 }
 function download() {
@@ -128,7 +134,9 @@ function download() {
     "data:text/csv;charset=utf-8," +
     encodeURIComponent("\uFEFF" + Object.values(fields).join(",") + "\r\n");
   a.download = "中药知识模板.csv";
+  document.body.appendChild(a);
   a.click();
+  a.remove();
 }
 async function parse(e) {
   const file = e.target.files[0];

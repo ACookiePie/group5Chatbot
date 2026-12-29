@@ -7,10 +7,14 @@ test.beforeEach(async ({ page }) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     if (!path.startsWith('/api/')) return route.continue()
-    if (request.method() === 'PUT') settings = request.postDataJSON()
+    if (request.method() === 'PUT') {
+      const body = request.postDataJSON()
+      settings = path === '/api/settings/theme' ? { ...settings, theme: body.theme } : body
+    }
     const data = {
       '/api/user/me': { username: 'tester', role: 'admin' },
       '/api/settings': settings,
+      '/api/settings/theme': settings,
       '/api/models': { models: [] },
       '/api/admin/knowledge': [],
       '/api/usage/summary': { tokens: 20, calls: 1, successes: 1, byModel: [{ model: 'fixture', tokens: 20 }] },

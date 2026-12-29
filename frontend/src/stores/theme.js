@@ -52,3 +52,13 @@ export async function saveSettings(next) {
   if (token === localStorage.getItem('token')) setTheme(result.theme)
   return result
 }
+
+export async function saveTheme(theme) {
+  const token = localStorage.getItem('token')
+  const result = await request.put('/settings/theme', { theme })
+  version++
+  pending = null
+  const saved = result?.theme ?? theme
+  if (token === localStorage.getItem('token')) setTheme(saved)
+  return { ...result, theme: saved }
+}

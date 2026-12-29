@@ -32,6 +32,7 @@ public class SettingController implements UserModelConfigProvider {
         }
     }
     record Settings(String theme, String active, List<ServiceConfig> services) {}
+    record ThemeInput(String theme) {}
 
     private Settings read(long uid) {
         return db.query("select theme,ai_services,default_model,api_key_enc,api_key_mask,base_url from user_setting where user_id=?",
@@ -83,6 +84,16 @@ public class SettingController implements UserModelConfigProvider {
         if (!ok) throw new BizException(ErrorCode.BAD_REQUEST,message);
     }
 
+    @PutMapping("/theme")
+    @Transactional
+    public R<ThemeInput> updateTheme(@CurrentUser LoginUser user,@RequestBody(required = false) ThemeInput input) {
+        String theme = input == null ? "" : Objects.toString(input.theme(), "");
+        check(List.of("light","dark","system").contains(theme),"主题无效");
+        db.update("insert into user_setting(user_id,theme) values(?,?) on duplicate key update theme=values(theme)",
+            user.userId(),theme);
+        return R.ok(new ThemeInput(theme));
+    }
+
     @PutMapping
     @Transactional
     public R<Settings> save(@CurrentUser LoginUser user,@RequestBody Settings input) {
@@ -99,11 +110,13 @@ public class SettingController implements UserModelConfigProvider {
             var available = models.listModels().stream().map(ModelInfo::name).toList();
             check(v.model()!=null && v.models().contains(v.model()) && available.containsAll(v.models())
                 && new HashSet<>(v.models()).size()==v.models().size(),"请选择平台已启用的关联模型和默认模型");
+            var previous = old.get(v.id());
+            boolean unchangedBaseUrl = previous != null && Objects.equals(previous.baseUrl(), v.baseUrl());
             try {
                 URI uri = URI.create(v.baseUrl());
                 check("https".equals(uri.getScheme()) && uri.getHost()!=null && uri.getUserInfo()==null
                     && uri.getQuery()==null && uri.getFragment()==null && v.baseUrl().length()<=255,"请填写 HTTPS 服务地址");
-                PublicEndpoint.resolve(uri.getHost());
+                if (!unchangedBaseUrl) PublicEndpoint.resolve(uri.getHost());
             } catch (IllegalArgumentException | java.net.UnknownHostException | NullPointerException ex) {
                 throw new BizException(ErrorCode.BAD_REQUEST,"服务地址无效");
             }
@@ -114,7 +127,6 @@ public class SettingController implements UserModelConfigProvider {
             }
             Option selected = v.options().get(v.model());
             ModelParams p = selected==null ? null : selected.params();
-            var previous = old.get(v.id());
             String key = Objects.toString(v.key(),"").trim();
             String mask;
             if (key.isEmpty()) {

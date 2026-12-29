@@ -215,6 +215,9 @@ const params = computed(() => service.value.options[expanded.value]?.params);
                   </div>
                 </label>
               </div>
+              <small
+                >上下文窗口仅用于 2 号接入后的本地历史裁剪，当前只保存参数。</small
+              >
               <label
                 >思考等级
                 <div class="chips">

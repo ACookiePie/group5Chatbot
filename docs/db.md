@@ -58,5 +58,5 @@
 
 ### 个人模型与用量
 
-user_setting.ai_services 保存 active 和 services，服务 options 按模型 ID 保存别名与参数。密钥在 JSON 中也使用密文。个人与后台统计只聚合 chat、tool。旧库若曾以 chat 写入演示记录，须由维护者核实来源后单独标记 demo，不按用户或时间猜测。
-知识条目软删除后保留名称唯一约束，再次新增同名条目时事务内恢复原 ID 并替换标签。公告与知识写入通过 AuditLog 记录。
+user_setting.ai_services 保存 active 和 services，服务 options 按模型 ID 保存别名与参数。密钥在 JSON 中也使用密文。个人与后台统计只聚合 chat、tool。旧库若曾以 chat 写入演示记录，先用 `chatbot/src/main/resources/db/upgrade/20261229_usage_demo_legacy.sql` 中的 SELECT 核对 id，再按主键 UPDATE 为 demo，不按用户或时间猜测。
+知识条目软删除后保留名称唯一约束，再次新增同名条目时事务内恢复原 ID 并替换标签。公告与知识写入通过 AuditLog 记录；audit_log.params_masked 保留前 4000 字符，error_msg 保留前 500 字符。
