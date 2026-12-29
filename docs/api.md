@@ -119,7 +119,64 @@
 `/api/appointments/**`、`/api/service-orders/**`，字段待补。
 
 ### 库存（5 号）
-`/api/inventory/**`、`/api/inventory-flows/**`，字段待补。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/inventory` | 库存列表：`keyword`（药材名/规格模糊）、`status`（0 停用 / 1 正常）、`lowStockOnly`（true 仅低库存，即 `quantity <= safe_stock`）、`page`、`size`（默认 1/20，上限 100）；按更新时间倒序 |
+| GET | `/api/inventory/{id}` | 库存详情，不存在或已删除 `40400` |
+| POST | `/api/inventory` | 新增库存条目，body `{ name, spec?, unit?, quantity?, safeStock, location?, status? }`；`quantity` 为初始数量（缺省 0，大于 0 时自动生成一条 `IN` 流水「期初入库」）；名称 + 规格唯一（含已删除记录），冲突 `40900` |
+| PUT | `/api/inventory/{id}` | 修改条目基础信息，body `{ name, spec?, unit?, safeStock, location?, status? }`；**不允许直接改数量**，数量只能通过流水驱动；同名同规格冲突 `40900` |
+| DELETE | `/api/inventory/{id}` | 逻辑删除条目；名称 + 规格唯一约束不释放（删除后同名同规格仍不可新建） |
+| GET | `/api/inventory-flows` | 流水查询：`itemId`、`flowType`（IN/OUT/ADJUST）、`dateStart`、`dateEnd`（`yyyy-MM-dd`，按流水时间闭区间）、`page`、`size`；按时间倒序 |
+| POST | `/api/inventory-flows` | 新增流水，body `{ itemId, flowType, quantity, remark? }`；`IN`/`OUT` 的 `quantity` 必须大于 0，`ADJUST` 的 `quantity` 为带符号调整差值且不能为 0；`OUT` 或负向 `ADJUST` 后数量不能小于 0（`40901`）；停用条目不能新增流水（`40901`）；流水只增不改 |
+
+`InventoryItemResponse`：`{ id, name, spec, unit, quantity, safeStock, location, status, lowStock, createTime, updateTime }`，`lowStock` 在 `quantity <= safeStock` 时为 `true`。
+
+`InventoryFlowResponse`：`{ id, itemId, itemName, flowType, changeQty, beforeQty, afterQty, remark, operatorId, operatorName, createTime }`，`changeQty` 带符号（入库为正、出库为负、盘点调整为差值）；流水在同一个事务内锁定条目、计算前后数量、更新库存并落库，满足「流水累加等于当前数量」。
+
+库存读写接口登录用户可用（入口 `/inventory` 登录可访问）；低库存预警列表使用 `GET /api/inventory?lowStockOnly=true`，前端同时依据 `lowStock` 字段标红。
+
+AI 工具（5 号）：
+
+| 工具名 | actionType | 说明 |
+| --- | --- | --- |
+| `queryInventory` | - | 只读查询库存：`name`（关键字）、`lowStockOnly`；最多 20 条，返回 `{ rows, items, note }`，每条含是否低库存 |
+| `proposeInventoryFlow` | `INVENTORY_FLOW` | 生成库存流水待确认提案：`itemId` 或 `itemName`（+ 可选 `spec`）、`flowType`、`quantity`、`remark?`；返回 `{ actionId, status: "PROPOSED" }`，确认后由 `InventoryFlowHandler` 复用 `InventoryFlowService.createFlow` 写库 |
 
 ### 管理后台（5 号）
-`/api/admin/users`、`/api/admin/stats`、`/api/admin/config`、`/api/admin/audit`、`/api/admin/rate-limits`，字段待补。
+
+除特别说明外，以下接口均需 `admin` 角色（`/api/admin/**` 普通用户返回 `40300`）。
+
+#### 用户管理
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/users` | 分页列表：`keyword`（用户名/昵称模糊）、`status`（0 禁用 / 1 正常）、`role`（user/admin）、`page`、`size`；返回用户基础信息（不含密码），按创建时间倒序 |
+| GET | `/api/admin/users/{id}` | 用户详情 |
+| PUT | `/api/admin/users/{id}/status` | body `{ status }`（0/1）；禁用时 `pwd_version` 自增使旧 token 立即失效（下次请求返回 `40102`）；不能禁用当前登录账号，不能禁用最后一个管理员（`40901`） |
+| PUT | `/api/admin/users/{id}/password` | body `{ password? }`；传 `password` 为指定新密码（8-64 位、含字母和数字、≤72 字节），留空时自动生成 12 位临时密码；响应 `{ userId, username, password, generated }` **只回显一次**，同时 `pwd_version` 自增使旧 token 失效；审计日志对请求中的 `password` 脱敏 |
+| PUT | `/api/admin/users/{id}/role` | body `{ role }`（user/admin）；不能修改当前登录管理员的角色，不能取消最后一个管理员（`40901`）；角色变更后 JWT 过滤器每次请求从库刷新权限，下一请求生效 |
+
+#### 统计
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/stats/overview` | 统计概览：`{ userCount, sessionCount, messageCount, totalTokens, memberCount, lowInventoryCount }`；`sessionCount` 统计未删除会话，`messageCount` 统计全部消息，`totalTokens` 为 `usage_log.total_tokens` 合计，`lowInventoryCount` 为 `inventory_item.quantity <= safe_stock` 且未删除的条目数 |
+| GET | `/api/admin/stats/trend` | 近 N 天趋势：`days`（1-30，默认 7）；返回数组 `[{ date, requestCount, promptTokens, completionTokens, totalTokens }]`，按日期升序，无数据的日期补 0 |
+
+#### 平台配置
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/config` | 返回 `{ defaultModel, models: [{ name, label, vision, tools }], registerEnabled, platformBaseUrl, platformApiKeyMasked, platformApiKeyConfigured }`；不返回密钥明文/密文 |
+| PUT | `/api/admin/config` | 局部更新：`{ defaultModel?, models?, registerEnabled?, platformBaseUrl?, apiKey?, clearPlatformApiKey? }`；`apiKey` 用 AES-GCM 加密存 `platform_api_key_enc` 并生成脱敏 `platform_api_key_mask`，留空不覆盖已有 Key，`clearPlatformApiKey: true` 清空；`registerEnabled` 写入 `register_enabled` 并即时影响注册接口；`defaultModel` 必须在 `models` 列表中；`platformBaseUrl` 为空或 `http(s)://` 开头 |
+
+#### 审计与限流配置
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/audit` | 审计日志分页：`module`、`username`（模糊）、`success`（0/1）、`dateStart`、`dateEnd`（`yyyy-MM-dd`）、`page`、`size`；返回 `{ id, userId, username, module, action, method, path, paramsMasked, ip, success, errorMsg, durationMs, createTime }`，其中 `paramsMasked` 为写入时脱敏内容 |
+| GET | `/api/admin/rate-limits` | 限流规则列表 |
+| PUT | `/api/admin/rate-limits/{dimension}` | 更新限流规则，body `{ limitCount, windowSeconds, enabled, description? }`；`enabled=1` 时 `limitCount` 必须 ≥1，`windowSeconds` 取 1-86400；更新后清空当前实例规则缓存即时生效；维度如 `chat:perMinute`、`chat:perDay`，不存在返回 `40400` |
+
+审计日志中的写操作（用户状态/角色/密码、平台配置、限流配置、库存与流水等）由 `@AuditLog` 切面写入 `audit_log`；库存与后台操作模块名分别为 `INVENTORY`、`ADMIN_USER`、`PLATFORM_CONFIG`、`RATE_LIMIT`。
