@@ -1,0 +1,9 @@
+# 环境变量与密钥（数据库口令、API Key、JWT 密钥等），任何子目录下生效
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# 后端本地覆盖配置（含数据库连接口令）
+application-local.yml
+application-local.yaml
