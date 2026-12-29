@@ -2,15 +2,23 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.jayway.jsonpath.JsonPath;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingAction;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingActionMapper;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingActionService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.ToolRegistry;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.entity.LoginLogEntity;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.mapper.LoginLogMapper;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLogRecord;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLogRecordMapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.init.AppInitializer;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.TokenEpochService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.action.MemberActionTypes;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.entity.MemberEntity;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.mapper.MemberMapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.tool.MemberQueryTool;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.tool.MemberProposalTool;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.entity.UserEntity;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
@@ -26,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,7 +68,22 @@ class AuthMemberIntegrationTest {
     private MemberQueryTool memberQueryTool;
 
     @Autowired
+    private MemberProposalTool memberProposalTool;
+
+    @Autowired
     private LoginLogMapper loginLogMapper;
+
+    @Autowired
+    private PendingActionMapper pendingActionMapper;
+
+    @Autowired
+    private PendingActionService pendingActionService;
+
+    @Autowired
+    private AuditLogRecordMapper auditLogRecordMapper;
+
+    @Autowired
+    private ToolRegistry toolRegistry;
 
     @Autowired
     private TokenEpochService tokenEpochService;
@@ -437,6 +461,221 @@ class AuthMemberIntegrationTest {
         assertThat(phone).isEqualTo("138****0001");
         assertThat(result).doesNotContain("13800000001");
         assertThat(result).doesNotContain("偏好艾灸调理");
+    }
+
+    @Test
+    void adminMemberProposalsWaitForConfirmationThenExecuteAndAudit() throws Exception {
+        UserEntity admin = findUser("admin");
+        ToolContext context = new ToolContext(Map.of(
+                "userId", admin.getId(),
+                "sessionId", 9L,
+                "messageId", 19L
+        ));
+        String rawPhone = "13900007777";
+
+        assertThat(toolRegistry.hasTool(MemberActionTypes.TOOL_PROPOSE_CREATE_MEMBER)).isTrue();
+        assertThat(toolRegistry.hasTool(MemberActionTypes.TOOL_PROPOSE_UPDATE_MEMBER_REMARK)).isTrue();
+
+        String firstProposal = memberProposalTool.proposeCreateMember(
+                "新会员",
+                rawPhone,
+                "女",
+                33,
+                "银卡",
+                List.of("食疗养生", "四季调养"),
+                "旧备注",
+                context
+        );
+        long createActionId = ((Number) JsonPath.read(firstProposal, "$.actionId")).longValue();
+        assertThat((String) JsonPath.read(firstProposal, "$.status")).isEqualTo("PROPOSED");
+
+        String duplicateProposal = memberProposalTool.proposeCreateMember(
+                "新会员",
+                rawPhone,
+                "女",
+                33,
+                "银卡",
+                List.of("食疗养生", "四季调养"),
+                "旧备注",
+                context
+        );
+        assertThat(((Number) JsonPath.read(duplicateProposal, "$.actionId")).longValue())
+                .isEqualTo(createActionId);
+        assertThat(pendingActionMapper.selectCount(new QueryWrapper<PendingAction>()
+                .eq("idempotency_key", pendingActionMapper.selectById(createActionId).getIdempotencyKey())))
+                .isEqualTo(1);
+
+        PendingAction proposedCreate = pendingActionMapper.selectById(createActionId);
+        assertThat(proposedCreate.getStatus()).isEqualTo("PROPOSED");
+        assertThat(proposedCreate.getActionType()).isEqualTo(MemberActionTypes.CREATE_MEMBER);
+        assertThat(proposedCreate.getPayloadJson()).contains(rawPhone);
+        assertThat(proposedCreate.getPreviewJson()).contains("139****7777").doesNotContain(rawPhone);
+        assertThat(memberMapper.selectCount(new QueryWrapper<MemberEntity>().eq("phone", rawPhone))).isZero();
+
+        PendingAction executedCreate = pendingActionService.confirm(createActionId, admin.getId());
+        assertThat(executedCreate.getStatus()).isEqualTo("EXECUTED");
+        MemberEntity created = memberMapper.selectOne(new QueryWrapper<MemberEntity>().eq("phone", rawPhone));
+        assertThat(created).isNotNull();
+        assertThat(created.getName()).isEqualTo("新会员");
+        assertThat(created.getCreateBy()).isEqualTo(admin.getId());
+
+        String completedRetry = memberProposalTool.proposeCreateMember(
+                "新会员",
+                rawPhone,
+                "女",
+                33,
+                "银卡",
+                List.of("食疗养生", "四季调养"),
+                "旧备注",
+                context
+        );
+        assertThat(((Number) JsonPath.read(completedRetry, "$.actionId")).longValue()).isEqualTo(createActionId);
+        assertThat((String) JsonPath.read(completedRetry, "$.status")).isEqualTo("EXECUTED");
+
+        AuditLogRecord createAudit = auditLogRecordMapper.selectOne(new QueryWrapper<AuditLogRecord>()
+                .eq("module", "ASSISTANT")
+                .eq("action", "EXECUTE")
+                .eq("method", "execute")
+                .orderByDesc("id")
+                .last("LIMIT 1"));
+        assertThat(createAudit).isNotNull();
+        assertThat(createAudit.getSuccess()).isEqualTo(1);
+        assertThat(createAudit.getParamsMasked()).doesNotContain(rawPhone);
+
+        String updateProposal = memberProposalTool.proposeUpdateMemberRemark(
+                created.getId(),
+                "偏好艾灸调理",
+                context
+        );
+        long updateActionId = ((Number) JsonPath.read(updateProposal, "$.actionId")).longValue();
+        PendingAction proposedUpdate = pendingActionMapper.selectById(updateActionId);
+        assertThat(proposedUpdate.getStatus()).isEqualTo("PROPOSED");
+        assertThat(proposedUpdate.getActionType()).isEqualTo(MemberActionTypes.UPDATE_MEMBER_REMARK);
+        assertThat(proposedUpdate.getPreviewJson()).contains("旧备注", "偏好艾灸调理");
+        assertThat(memberMapper.selectById(created.getId()).getRemark()).isEqualTo("旧备注");
+
+        PendingAction executedUpdate = pendingActionService.confirm(updateActionId, admin.getId());
+        assertThat(executedUpdate.getStatus()).isEqualTo("EXECUTED");
+        MemberEntity updated = memberMapper.selectById(created.getId());
+        assertThat(updated.getRemark()).isEqualTo("偏好艾灸调理");
+        assertThat(updated.getPhone()).isEqualTo(rawPhone);
+        assertThat(updated.getName()).isEqualTo("新会员");
+    }
+
+    @Test
+    void normalUserCannotCreateMemberProposalsAndInvalidProposalsAreRejected() throws Exception {
+        register("proposal_user", "Herbal123", "普通用户");
+        UserEntity normalUser = findUser("proposal_user");
+        ToolContext normalContext = new ToolContext(Map.of("userId", normalUser.getId()));
+
+        assertThatThrownBy(() -> memberProposalTool.proposeCreateMember(
+                "越权会员",
+                "13900008888",
+                "男",
+                30,
+                "普通",
+                List.of(),
+                "",
+                normalContext
+        ))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getErrorCode())
+                        .isEqualTo(ErrorCode.FORBIDDEN));
+        assertThatThrownBy(() -> memberProposalTool.proposeUpdateMemberRemark(1L, "越权备注", normalContext))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getErrorCode())
+                        .isEqualTo(ErrorCode.FORBIDDEN));
+
+        UserEntity admin = findUser("admin");
+        ToolContext adminContext = new ToolContext(Map.of(
+                "userId", admin.getId(),
+                "sessionId", 10L,
+                "messageId", 20L
+        ));
+        long pendingBefore = pendingActionMapper.selectCount(null);
+
+        assertThatThrownBy(() -> memberProposalTool.proposeCreateMember(
+                "错误手机号",
+                "12345",
+                "",
+                null,
+                "",
+                List.of(),
+                "",
+                adminContext
+        ))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getErrorCode())
+                        .isEqualTo(ErrorCode.BAD_REQUEST));
+        assertThatThrownBy(() -> memberProposalTool.proposeUpdateMemberRemark(999999L, "备注", adminContext))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getErrorCode())
+                        .isEqualTo(ErrorCode.NOT_FOUND));
+        assertThatThrownBy(() -> memberProposalTool.proposeUpdateMemberRemark(1L, "备".repeat(501), adminContext))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getErrorCode())
+                        .isEqualTo(ErrorCode.BAD_REQUEST));
+        assertThat(pendingActionMapper.selectCount(null)).isEqualTo(pendingBefore);
+    }
+
+    @Test
+    void createProposalRevalidatesPhoneConflictWhenConfirmed() throws Exception {
+        UserEntity admin = findUser("admin");
+        ToolContext context = new ToolContext(Map.of(
+                "userId", admin.getId(),
+                "sessionId", 12L,
+                "messageId", 22L
+        ));
+        String proposal = memberProposalTool.proposeCreateMember(
+                "重复手机号",
+                "13800000001",
+                "",
+                null,
+                "",
+                List.of(),
+                "",
+                context
+        );
+        long actionId = ((Number) JsonPath.read(proposal, "$.actionId")).longValue();
+        assertThat((String) JsonPath.read(proposal, "$.status")).isEqualTo("PROPOSED");
+
+        assertThatThrownBy(() -> pendingActionService.confirm(actionId, admin.getId()))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getErrorCode())
+                        .isEqualTo(ErrorCode.CONFLICT));
+        assertThat(pendingActionMapper.selectById(actionId).getStatus()).isEqualTo("FAILED");
+    }
+
+    @Test
+    void demotedAdminCannotExecuteAnAlreadyProposedMemberAction() throws Exception {
+        UserEntity admin = findUser("admin");
+        ToolContext context = new ToolContext(Map.of(
+                "userId", admin.getId(),
+                "sessionId", 11L,
+                "messageId", 21L
+        ));
+        String rawPhone = "13900009999";
+        String proposal = memberProposalTool.proposeCreateMember(
+                "降权测试",
+                rawPhone,
+                "",
+                null,
+                "",
+                List.of(),
+                "",
+                context
+        );
+        long actionId = ((Number) JsonPath.read(proposal, "$.actionId")).longValue();
+
+        admin.setRole("user");
+        userMapper.updateById(admin);
+
+        assertThatThrownBy(() -> pendingActionService.confirm(actionId, admin.getId()))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getErrorCode())
+                        .isEqualTo(ErrorCode.FORBIDDEN));
+        assertThat(pendingActionMapper.selectById(actionId).getStatus()).isEqualTo("FAILED");
+        assertThat(memberMapper.selectCount(new QueryWrapper<MemberEntity>().eq("phone", rawPhone))).isZero();
     }
 
     @Test
