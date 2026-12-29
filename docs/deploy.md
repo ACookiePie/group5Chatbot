@@ -16,7 +16,6 @@ mysql -h <host> -P 3306 -u <user> -p < chatbot/src/main/resources/db/migration/V
 
 只重置表数据、保留表结构与数据库账号时执行：`mysql -h <host> -P 3306 -u <user> -p herb_store < chatbot/src/main/resources/db/migration/reset_data.sql`，它会清空 23 张表并重写演示数据与应用账号。
 
-
 云端实例安全组放行部署机与各成员出口 IP。`ngram_token_size` 保持默认 2。
 
 ## 3. 后端
@@ -30,7 +29,7 @@ java -jar target/chatbot-0.0.1-SNAPSHOT.jar
 
 启动日志确认三项：`registered ai tools`、`token_epoch rotated`、`Started ChatbotApplication`。
 
-首次启动会自动写 `token_epoch` 并在没有管理员时创建 `admin`（密码取 `.env` 的 `INIT_ADMIN_PASSWORD`，默认 `admin123`，登录后请修改）。
+首次启动会自动写 `token_epoch`。当数据库中没有管理员时，必须配置 `.env` 的 `INIT_ADMIN_PASSWORD`，否则启动失败；系统不再提供默认管理员密码。演示 profile 的 `admin / Admin@12345` 仅用于本地演示。
 
 守护进程可用 systemd 或 nssm，工作目录指向 jar 所在目录。
 
@@ -72,7 +71,7 @@ location /uploads/ { proxy_pass http://127.0.0.1:8080; expires 7d; }
 | 现象 | 排查 |
 | --- | --- |
 | 启动报 `${DB_URL}` 无法解析 | 没找到 `.env`，检查启动目录与仓库根 `.env` |
-| 接口返回 40100 | 1 号尚未提供 `TokenService` 实现，或 token 未带 `Bearer ` 前缀 |
+| 接口返回 40100 | token 缺失、签名无效、未带 `Bearer ` 前缀，或用户已删除 |
 | 返回 40101 | token 过期或服务重启过，重新登录 |
 | 对话返回 50300 | 未配置模型 Key，检查 `.env` 的 `LLM_*` 或平台配置 |
 | 上传返回 40001 | 图片类型不在 png、jpg、jpeg、webp 或超过 5MB |

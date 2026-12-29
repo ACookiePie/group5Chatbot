@@ -19,6 +19,6 @@ public class UserAuthStateProviderImpl implements UserAuthStateProvider {
         if (user == null) {
             return null;
         }
-        return new UserAuthState(user.getStatus(), user.getPwdVersion());
+        return new UserAuthState(user.getStatus(), user.getPwdVersion(), user.getRole());
     }
 }

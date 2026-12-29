@@ -1,6 +1,7 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.dto.AuthResponse;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.dto.LoginRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.dto.RegisterRequest;
@@ -17,11 +18,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+
+    private static final int MAX_BCRYPT_PASSWORD_BYTES = 72;
 
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
@@ -37,6 +41,7 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        ensureBcryptCompatible(request.password());
         String username = normalizeUsername(request.username());
         if (userMapper.countByUsernameIncludingDeleted(username) > 0) {
             throw new BizException(ErrorCode.CONFLICT, "用户名已被使用");
@@ -59,9 +64,12 @@ public class AuthService {
         return issueAuthResponse(user);
     }
 
-    @Transactional
     public AuthResponse login(LoginRequest request, String ip) {
         String username = normalizeUsername(request.username());
+        if (!isBcryptCompatible(request.password())) {
+            loginLogService.record(null, username, ip, false, "用户名或密码错误");
+            throw new BizException(ErrorCode.UNAUTHORIZED, "用户名或密码错误");
+        }
         UserEntity user = findByUsername(username);
         if (user == null) {
             passwordEncoder.matches(request.password(), dummyPasswordHash);
@@ -79,7 +87,7 @@ public class AuthService {
         LocalDateTime now = LocalDateTime.now();
         user.setLastLoginTime(now);
         user.setUpdateTime(now);
-        userMapper.updateById(user);
+        userMapper.updateLoginTime(user.getId(), now);
         loginLogService.record(user.getId(), username, ip, true, "登录成功");
         return issueAuthResponse(user);
     }
@@ -98,22 +106,28 @@ public class AuthService {
     @Transactional
     public UserResponse updateProfile(Long userId, UpdateProfileRequest request) {
         UserEntity user = requireActiveUser(userId);
+        LocalDateTime now = LocalDateTime.now();
+        LambdaUpdateWrapper<UserEntity> update = Wrappers.<UserEntity>lambdaUpdate()
+                .eq(UserEntity::getId, userId)
+                .eq(UserEntity::getStatus, 1)
+                .set(UserEntity::getUpdateTime, now);
         if (request.nickname() != null) {
             String nickname = request.nickname().trim();
             if (nickname.length() < 2 || nickname.length() > 30) {
                 throw new BizException(ErrorCode.BAD_REQUEST, "昵称长度需为 2-30 个字符");
             }
-            user.setNickname(nickname);
+            update.set(UserEntity::getNickname, nickname);
         }
         if (request.avatar() != null) {
-            user.setAvatar(request.avatar().trim());
+            update.set(UserEntity::getAvatar, request.avatar().trim());
         }
         if (request.phone() != null) {
-            user.setPhone(request.phone().trim());
+            update.set(UserEntity::getPhone, request.phone().trim());
         }
-        user.setUpdateTime(LocalDateTime.now());
-        userMapper.updateById(user);
-        return UserResponse.from(user);
+        if (userMapper.update(null, update) == 0) {
+            throw new BizException(ErrorCode.TOKEN_INVALID, "账户状态已变更，请重新登录");
+        }
+        return UserResponse.from(requireActiveUser(userId));
     }
 
     @Transactional
@@ -125,10 +139,11 @@ public class AuthService {
         if (passwordEncoder.matches(request.newPassword(), user.getPassword())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "新密码不能与原密码相同");
         }
-        user.setPassword(passwordEncoder.encode(request.newPassword()));
-        user.setUpdateTime(LocalDateTime.now());
-        userMapper.updateById(user);
-        userMapper.incrementPwdVersion(userId, LocalDateTime.now());
+        ensureBcryptCompatible(request.newPassword());
+        String newHash = passwordEncoder.encode(request.newPassword());
+        if (userMapper.updatePassword(userId, newHash, user.getPassword(), LocalDateTime.now()) == 0) {
+            throw new BizException(ErrorCode.CONFLICT, "密码已变更，请重试");
+        }
     }
 
     private UserEntity requireActiveUser(Long userId) {
@@ -159,5 +174,16 @@ public class AuthService {
 
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
+    }
+
+    private static boolean isBcryptCompatible(String password) {
+        return password != null
+                && password.getBytes(StandardCharsets.UTF_8).length <= MAX_BCRYPT_PASSWORD_BYTES;
+    }
+
+    private static void ensureBcryptCompatible(String password) {
+        if (!isBcryptCompatible(password)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "密码 UTF-8 编码后不能超过 72 字节");
+        }
     }
 }

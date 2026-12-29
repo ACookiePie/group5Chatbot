@@ -48,4 +48,4 @@ app:
     default-model: ${LLM_MODEL:}
     timeout-seconds: 60
   init:
-    admin-password: ${INIT_ADMIN_PASSWORD:admin123}
+    admin-password: ${INIT_ADMIN_PASSWORD:}

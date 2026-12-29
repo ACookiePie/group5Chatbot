@@ -2,6 +2,8 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.jayway.jsonpath.JsonPath;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.entity.LoginLogEntity;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.mapper.LoginLogMapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.TokenEpochService;
@@ -55,6 +57,9 @@ class AuthMemberIntegrationTest {
     private MemberQueryTool memberQueryTool;
 
     @Autowired
+    private LoginLogMapper loginLogMapper;
+
+    @Autowired
     private TokenEpochService tokenEpochService;
 
     @Test
@@ -103,6 +108,8 @@ class AuthMemberIntegrationTest {
                                 """))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(ErrorCode.UNAUTHORIZED.getCode()));
+        assertThat(loginLogMapper.selectCount(new QueryWrapper<LoginLogEntity>()
+                .eq("username", "herbal_01").eq("result", 0))).isGreaterThanOrEqualTo(1);
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -111,6 +118,8 @@ class AuthMemberIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.token").isNotEmpty());
+        assertThat(loginLogMapper.selectCount(new QueryWrapper<LoginLogEntity>()
+                .eq("username", "herbal_01").eq("result", 1))).isGreaterThanOrEqualTo(1);
     }
 
     @Test
@@ -189,10 +198,21 @@ class AuthMemberIntegrationTest {
         user.setStatus(1);
         user.setRole("admin");
         userMapper.updateById(user);
-        String activeToken = login("status_user", "Herbal123");
-        mockMvc.perform(get("/api/admin/members").header("Authorization", "Bearer " + activeToken))
+        mockMvc.perform(get("/api/admin/members").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(ErrorCode.TOKEN_INVALID.getCode()));
+
+        String adminToken = login("status_user", "Herbal123");
+        mockMvc.perform(get("/api/admin/members").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.list.length()").value(3));
+
+        String roleToken = register("role_user", "Herbal123", "角色用户");
+        UserEntity roleUser = findUser("role_user");
+        roleUser.setRole("admin");
+        userMapper.updateById(roleUser);
+        mockMvc.perform(get("/api/admin/members").header("Authorization", "Bearer " + roleToken))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -346,6 +366,19 @@ class AuthMemberIntegrationTest {
         mockMvc.perform(get("/api/user/me").header("Authorization", "abc"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(ErrorCode.UNAUTHORIZED.getCode()));
+
+        mockMvc.perform(get("/api/health").header("Authorization", "Bearer invalid-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value("up"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .header("Authorization", "Bearer invalid-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"admin","password":"Admin@12345"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.token").isNotEmpty());
     }
 
     @Test
@@ -382,6 +415,18 @@ class AuthMemberIntegrationTest {
         assertThat(phone).isEqualTo("138****0001");
         assertThat(result).doesNotContain("13800000001");
         assertThat(result).doesNotContain("偏好温和");
+    }
+
+    @Test
+    void bcryptRejectsPasswordsOver72Utf8Bytes() throws Exception {
+        String password = "a1" + "汉".repeat(30);
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"long_pass","password":"%s","nickname":"长密码"}
+                                """.formatted(password)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
     }
 
     private String register(String username, String password, String nickname) throws Exception {

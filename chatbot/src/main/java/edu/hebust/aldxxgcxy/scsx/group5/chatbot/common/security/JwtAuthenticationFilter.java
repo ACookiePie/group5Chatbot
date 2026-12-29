@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,6 +31,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (isPublicRequest(request)) {
+            chain.doFilter(request, response);
+            return;
+        }
         String header = request.getHeader("Authorization");
         if (header == null || !header.startsWith("Bearer ")) {
             chain.doFilter(request, response);
@@ -48,6 +53,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (!Objects.equals(user.epoch(), tokenEpochService.currentEpoch())) {
                 throw new BizException(ErrorCode.TOKEN_EXPIRED);
             }
+            String currentRole = user.role();
             UserAuthStateProvider stateProvider = authStateProvider.getIfAvailable();
             if (stateProvider != null) {
                 UserAuthState state = stateProvider.load(user.userId());
@@ -55,13 +61,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         || !Objects.equals(state.pwdVersion(), user.pwdVersion())) {
                     throw new BizException(ErrorCode.TOKEN_INVALID);
                 }
+                currentRole = state.role();
             }
-            String role = user.role() == null ? "USER" : user.role().toUpperCase();
+            String role = currentRole == null ? "user" : currentRole.toLowerCase(Locale.ROOT);
+            String authorityRole = role.toUpperCase(Locale.ROOT);
+            LoginUser effectiveUser = new LoginUser(
+                    user.userId(), user.username(), role, user.pwdVersion(), user.epoch());
             UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                    user, null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+                    effectiveUser, null, List.of(new SimpleGrantedAuthority("ROLE_" + authorityRole)));
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
             SecurityContextHolder.getContext().setAuthentication(authentication);
-            UserContext.set(user);
+            UserContext.set(effectiveUser);
             try {
                 chain.doFilter(request, response);
             } finally {
@@ -80,5 +90,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         response.setStatus(errorCode.getHttpStatus());
         response.setContentType("application/json;charset=UTF-8");
         response.getWriter().write(R.fail(errorCode).toJson());
+    }
+
+    private static boolean isPublicRequest(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        return "/api/auth/login".equals(path)
+                || "/api/auth/register".equals(path)
+                || "/api/health".equals(path)
+                || "/error".equals(path)
+                || path.startsWith("/uploads/");
     }
 }

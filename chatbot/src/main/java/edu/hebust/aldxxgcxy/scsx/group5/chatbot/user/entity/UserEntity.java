@@ -27,4 +27,13 @@ public class UserEntity {
     private LocalDateTime updateTime;
     @TableLogic
     private Integer deleted;
+
+    public void setStatus(Integer status) {
+        // Disabling an account invalidates every token issued before the disable.
+        if (this.status != null && this.status == 1 && status != null && status != 1
+                && this.pwdVersion != null) {
+            this.pwdVersion = this.pwdVersion + 1;
+        }
+        this.status = status;
+    }
 }

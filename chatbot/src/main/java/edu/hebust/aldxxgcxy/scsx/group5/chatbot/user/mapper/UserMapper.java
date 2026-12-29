@@ -21,4 +21,23 @@ public interface UserMapper extends BaseMapper<UserEntity> {
             WHERE id = #{id} AND deleted = 0
             """)
     int incrementPwdVersion(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    @Update("""
+            UPDATE sys_user
+            SET last_login_time = #{now}, update_time = #{now}
+            WHERE id = #{id} AND deleted = 0 AND status = 1
+            """)
+    int updateLoginTime(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    @Update("""
+            UPDATE sys_user
+            SET password = #{newHash}, pwd_version = pwd_version + 1, update_time = #{now}
+            WHERE id = #{id} AND password = #{expectedHash} AND deleted = 0 AND status = 1
+            """)
+    int updatePassword(
+            @Param("id") Long id,
+            @Param("newHash") String newHash,
+            @Param("expectedHash") String expectedHash,
+            @Param("now") LocalDateTime now
+    );
 }

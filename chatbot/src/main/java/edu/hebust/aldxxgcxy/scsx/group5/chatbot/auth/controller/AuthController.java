@@ -41,10 +41,48 @@ public class AuthController {
     }
 
     private static String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
+        String remote = request.getRemoteAddr();
+        if (isTrustedProxy(remote)) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                return sanitizeIp(forwarded.split(",")[0]);
+            }
+            String realIp = request.getHeader("X-Real-IP");
+            if (realIp != null && !realIp.isBlank()) {
+                return sanitizeIp(realIp);
+            }
         }
-        return request.getRemoteAddr();
+        return sanitizeIp(remote);
+    }
+
+    private static boolean isTrustedProxy(String address) {
+        if (address == null) {
+            return false;
+        }
+        if ("127.0.0.1".equals(address) || "::1".equals(address)
+                || "0:0:0:0:0:0:0:1".equals(address) || address.startsWith("10.")
+                || address.startsWith("192.168.")) {
+            return true;
+        }
+        if (address.startsWith("172.")) {
+            String[] parts = address.split("\\.");
+            if (parts.length == 4) {
+                try {
+                    int second = Integer.parseInt(parts[1]);
+                    return second >= 16 && second <= 31;
+                } catch (NumberFormatException ignored) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String sanitizeIp(String value) {
+        if (value == null) {
+            return "";
+        }
+        String cleaned = value.replace("\r", "").replace("\n", "").trim();
+        return cleaned.length() > 64 ? cleaned.substring(0, 64) : cleaned;
     }
 }

@@ -23,7 +23,7 @@ public class LoginLogService {
             LoginLogEntity logEntity = new LoginLogEntity();
             logEntity.setUserId(userId);
             logEntity.setUsername(username);
-            logEntity.setIp(ip == null ? "" : ip);
+            logEntity.setIp(truncate(ip == null ? "" : ip.replace("\r", "").replace("\n", ""), 64));
             logEntity.setResult(success ? 1 : 0);
             logEntity.setMessage(message == null ? "" : message);
             logEntity.setCreateTime(LocalDateTime.now());
@@ -31,5 +31,9 @@ public class LoginLogService {
         } catch (Exception e) {
             log.warn("login log save failed: {}", e.getMessage());
         }
+    }
+
+    private static String truncate(String value, int maxLength) {
+        return value.length() > maxLength ? value.substring(0, maxLength) : value;
     }
 }
