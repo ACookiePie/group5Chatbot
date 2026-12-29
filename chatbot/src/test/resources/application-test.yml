@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:group5test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+app:
+  jwt:
+    secret-base64: dGVzdC1zZWNyZXQta2V5LWZvci1ncm91cDVjaGF0Ym90LWF0LWxlYXN0LTMyLWJ5dGVz
+    access-token-ttl: PT2H

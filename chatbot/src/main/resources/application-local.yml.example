@@ -1,0 +1,12 @@
+spring:
+  datasource:
+    url: jdbc:mysql://your-mysql-host:3306/group5_chatbot?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true
+    username: replace-with-database-user
+    password: replace-with-database-password
+
+app:
+  jwt:
+    # 生成至少 32 字节的随机密钥后再做 Base64 编码，切勿提交真实值。
+    secret-base64: replace-with-base64-encoded-random-secret
+  cors:
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173
