@@ -161,6 +161,9 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 - 分页响应沿用公共 `{ list, total, page, size }`。
 - 删除后同一手机号可重新建档。
 - AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，只读、最多 20 条，手机号脱敏，不返回备注。
+- AI 写提案工具（仅管理员）：
+  - `proposeCreateMember`（`CREATE_MEMBER`）：参数 `name`、`phone`、`gender?`、`age?`、`level?`、`tags?`（逗号分隔）、`remark?`；只生成 `pending_action`，确认后由 `CreateMemberHandler` 复用 `MemberService.create`，返回 `{ actionId, status: "PROPOSED" }`，确认结果包含 `memberId`、脱敏手机号与等级。
+  - `proposeUpdateMemberRemark`（`UPDATE_MEMBER_REMARK`）：参数 `memberId`、`remark`（空字符串表示清空）；确认后由 `UpdateMemberRemarkHandler` 调用 `MemberService.updateRemark`。
 - `/api/members/options` 仅用于业务表单选择会员，属于登录用户可用的只读窄接口；需求 2.3 要求普通店员可查看门店会员数据，因此未放在 `/api/admin/**` 下。
 
 ### 预约与服务单（3 号）
