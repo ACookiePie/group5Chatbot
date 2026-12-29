@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 public class ChatModelFactory {
 
     private static final int MAX_CACHE = 100;
+    private static final int MAX_TOKENS_LIMIT = 32768;
 
     private final Map<String, ChatClient> cache = new ConcurrentHashMap<>();
 
@@ -27,7 +28,8 @@ public class ChatModelFactory {
     private int timeoutSeconds;
 
     public ChatClient getClient(ModelConfig config) {
-        String key = config.baseUrl() + "|" + config.apiKey() + "|" + config.model();
+        String key = config.baseUrl() + "|" + config.apiKey() + "|" + config.model() + "|"
+                + (config.params() == null ? "" : config.params().toString());
         ChatClient cached = cache.get(key);
         if (cached != null) {
             return cached;
@@ -58,8 +60,25 @@ public class ChatModelFactory {
         ChatModel model = OpenAiChatModel.builder()
                 .openAiClient(client)
                 .openAiClientAsync(client.async())
-                .options(OpenAiChatOptions.builder().model(config.model()).build())
+                .options(buildOptions(config))
                 .build();
         return ChatClient.builder(model).build();
+    }
+
+    private OpenAiChatOptions buildOptions(ModelConfig config) {
+        OpenAiChatOptions.Builder builder = OpenAiChatOptions.builder().model(config.model());
+        ModelParams params = config.params();
+        if (params != null) {
+            if (params.temperature() != null && params.temperature() >= 0 && params.temperature() <= 2) {
+                builder.temperature(params.temperature());
+            }
+            if (params.maxTokens() != null && params.maxTokens() > 0) {
+                builder.maxTokens(Math.min(params.maxTokens(), MAX_TOKENS_LIMIT));
+            }
+            if (params.reasoningEffort() != null && !params.reasoningEffort().isBlank()) {
+                builder.reasoningEffort(params.reasoningEffort().trim());
+            }
+        }
+        return builder.build();
     }
 }

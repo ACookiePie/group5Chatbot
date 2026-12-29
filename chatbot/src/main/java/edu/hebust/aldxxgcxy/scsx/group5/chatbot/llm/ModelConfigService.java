@@ -36,6 +36,7 @@ public class ModelConfigService {
         String baseUrl = null;
         String apiKey = null;
         String model = null;
+        ModelParams params = null;
         UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
         if (provider != null && userId != null) {
             ModelConfig userConfig = provider.load(userId);
@@ -43,6 +44,7 @@ public class ModelConfigService {
                 baseUrl = userConfig.baseUrl();
                 apiKey = userConfig.apiKey();
                 model = userConfig.model();
+                params = userConfig.params();
             }
         }
         if (isBlank(baseUrl)) {
@@ -68,7 +70,7 @@ public class ModelConfigService {
         if (isBlank(baseUrl) || isBlank(apiKey) || isBlank(model)) {
             throw new BizException(ErrorCode.LLM_NOT_CONFIGURED);
         }
-        return new ModelConfig(baseUrl, apiKey, model);
+        return new ModelConfig(baseUrl, apiKey, model, params);
     }
 
     public String defaultModel() {

@@ -55,7 +55,7 @@
 | 统一响应 | `R.ok(data)`、`R.fail(ErrorCode)` | 业务异常抛 `BizException` |
 | token | 实现 `TokenService`（1 号） | `parse(token)` 返回 `LoginUser`，失败抛 `BizException(40101/40102)` |
 | 用户状态 | 实现 `UserAuthStateProvider`（1 号） | 过滤器用它校验账号状态与 `pwd_version` |
-| 用户模型配置 | 实现 `UserModelConfigProvider`（4 号） | 返回 `ModelConfig(baseUrl, apiKey, model)` |
+| 用户模型配置 | 实现 `UserModelConfigProvider`（4 号） | 返回 `ModelConfig(baseUrl, apiKey, model, params)`，`params` 取自 `user_setting.ai_services` 的默认服务，可为 null |
 | 写操作执行 | 实现 `ActionHandler`（1、3、5 号） | `actionType()` 返回类型，`execute(PendingAction)` 真正写库 |
 | 待确认写操作 | `PendingActionService.propose/get/confirm/reject` | 5 分钟过期，CAS 幂等 |
 | 模型调用 | `ChatModelFactory.getClient(ModelConfig)` | 返回 `ChatClient`，按配置缓存 |
