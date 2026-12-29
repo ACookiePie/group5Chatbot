@@ -104,14 +104,15 @@
 
 - `ChatSessionService.requireOwned(id, userId)`、`requireActiveOwned(id, userId)`（归属 + 未归档）
 - `ChatSessionService.touch(sessionId, model)`（写消息后刷新 `update_time`）
-- `ChatSessionService.autoTitleIfDefault(sessionId, content)`（标题仍为「新对话」时按首句摘要，最多 20 字；`appendUserMessage` 已自动调用）
+- `ChatSessionService.autoTitleIfDefault(sessionId, content)`（标题仍为「新对话」时按首句摘要，最多 20 字；`appendUserMessage`、`updateUserMessage` 已自动调用）
 - `ChatMessageService.appendUserMessage(sessionId, userId, content, model, imageUrls)`（先校验会话归属且未归档，再锁会话行分配 `seq`）
 - `ChatMessageService.appendAssistantMessage(sessionId, userId, model)`（先落 `status=streaming` 空助手消息，返回 messageId；同样校验归属/归档并串行分配 `seq`）
 - `ChatMessageService.updateAssistantMessage(sessionId, userId, messageId, content, status, errorMsg, promptTokens, completionTokens, references)`（校验会话归属、消息属于该会话且角色为 `assistant`；`status` 取 `success` / `aborted` / `error` / `superseded`）
-- `ChatMessageService.updateUserMessage(sessionId, userId, messageId, content, model, imageUrls)`（校验未归档会话归属、目标为当前用户的用户消息且未被 `superseded`；更新内容/模型/图片，供 2 号 `/edit` 调用）
+- `ChatMessageService.updateUserMessage(sessionId, userId, messageId, content, model, imageUrls)`（校验未归档会话归属、目标为当前用户的用户消息且未被 `superseded`；更新内容/模型/图片：`imageUrls == null` 保留原图、空列表显式清空，`model == null` 或空串保留原模型；更新后刷新会话模型/更新时间，并在标题仍为默认时刷新摘要；供 2 号 `/edit` 调用）
+- `ChatMessageService.updateUserMessageAndSupersede(sessionId, userId, messageId, content, model, imageUrls)`（单事务完成更新用户消息 + 将其后消息置 `superseded`，供 2 号 `/edit` 避免两次调用间的并发追加被误替换）
 - `ChatMessageService.listHistory(sessionId, userId, page, size[, includeSuperseded])`（默认过滤 `superseded`）
 - `ChatMessageService.listRecent(sessionId, limit)`（最近 N 条非 `superseded` 消息，按 id 正序）
-- `ChatMessageService.supersedeFrom(sessionId, afterMessageId)`（校验锚点消息属于该会话后，把该消息之后的记录置 `superseded`）
+- `ChatMessageService.supersedeFrom(sessionId, afterMessageId)`（先锁会话行，校验锚点消息属于该会话后，把该消息之后的记录置 `superseded`）
 - `seq` 并发：追加消息时在当前事务内 `SELECT ... FOR UPDATE` 锁定会话行后再计算 `MAX(seq)+1`，同一会话的消息写入串行化
 
 ### AI 对话（2 号）
