@@ -3,26 +3,32 @@ import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  Bell, DataLine,
+  Bell,
   Box,
   Calendar,
+  ChatDotRound,
   Collection,
   DataAnalysis,
+  DataLine,
   Document,
   Menu,
+  Moon,
   Setting,
+  Sunny,
   SwitchButton,
   Tickets,
   Timer,
   User,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
 import { avatarInitial } from '@/utils/format'
 import { ROLE_LABELS } from '@/utils/labels'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const theme = useThemeStore()
 const mobileOpen = ref(false)
 import { onMounted } from 'vue'
 import { fetchSettings } from '@/stores/theme'
@@ -30,6 +36,7 @@ onMounted(() => fetchSettings().catch(() => null))
 
 const navItems = computed(() => {
   const items = []
+  items.push({ path: '/chat', label: 'AI 对话', icon: ChatDotRound })
   if (auth.isAdmin) {
     items.push({ path: '/members', label: '会员档案', icon: Collection })
     items.push({ path: '/admin/users', label: '用户管理', icon: User })
@@ -59,6 +66,11 @@ function go(path) {
   if (route.path !== path) {
     router.push(path)
   }
+}
+
+function isActive(path) {
+  if (route.path === path) return true
+  return path === '/chat' && route.path.startsWith('/chat/')
 }
 
 async function logout() {
@@ -100,13 +112,23 @@ async function logout() {
           :key="item.path"
           type="button"
           class="app-nav-item"
-          :class="{ active: route.path === item.path }"
+          :class="{ active: isActive(item.path) }"
           @click="go(item.path)"
         >
           <el-icon><component :is="item.icon" /></el-icon>
           <span>{{ item.label }}</span>
         </button>
       </nav>
+
+      <button
+        class="app-nav-item theme-nav-item"
+        type="button"
+        :title="theme.state.dark ? '切换到日间模式' : '切换到夜间模式'"
+        @click="theme.toggleTheme()"
+      >
+        <el-icon><Sunny v-if="theme.state.dark" /><Moon v-else /></el-icon>
+        <span>{{ theme.state.dark ? '日间模式' : '夜间模式' }}</span>
+      </button>
 
       <div class="app-sidebar-spacer"></div>
 
@@ -163,13 +185,22 @@ async function logout() {
             :key="item.path"
             type="button"
             class="app-nav-item"
-            :class="{ active: route.path === item.path }"
+            :class="{ active: isActive(item.path) }"
             @click="go(item.path)"
           >
             <el-icon><component :is="item.icon" /></el-icon>
             <span>{{ item.label }}</span>
           </button>
         </nav>
+        <button
+          class="app-nav-item theme-nav-item"
+          type="button"
+          :title="theme.state.dark ? '切换到日间模式' : '切换到夜间模式'"
+          @click="theme.toggleTheme()"
+        >
+          <el-icon><Sunny v-if="theme.state.dark" /><Moon v-else /></el-icon>
+          <span>{{ theme.state.dark ? '日间模式' : '夜间模式' }}</span>
+        </button>
         <div class="app-sidebar-spacer"></div>
         <div class="app-user-block">
           <div class="app-user-avatar">{{ initial }}</div>

@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 
 const state = reactive({
   theme: localStorage.getItem('theme') || 'system',
+  dark: false,
 })
 
 function prefersDark() {
@@ -11,13 +12,21 @@ function prefersDark() {
 
 export function applyTheme(theme = state.theme) {
   const dark = theme === 'dark' || (theme === 'system' && prefersDark())
+  state.dark = dark
   document.documentElement.classList.toggle('dark', dark)
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
 }
 
 export function setTheme(theme) {
   state.theme = theme
   localStorage.setItem('theme', theme)
   applyTheme(theme)
+}
+
+export function toggleTheme() {
+  const next = state.dark ? 'light' : 'dark'
+  setTheme(next)
+  saveTheme(next).catch(() => {})
 }
 
 export function initTheme() {
@@ -28,7 +37,7 @@ export function initTheme() {
 }
 
 export function useThemeStore() {
-  return { state, setTheme, applyTheme, initTheme }
+  return { state, setTheme, toggleTheme, applyTheme, initTheme }
 }
 let version = 0
 let pending

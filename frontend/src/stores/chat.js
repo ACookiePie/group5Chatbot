@@ -1,0 +1,354 @@
+import { defineStore } from 'pinia'
+import { ElMessage } from 'element-plus'
+import { listModels } from '@/api/models'
+import { createSession, getSession, listMessages, listSessions } from '@/api/session'
+import { streamEdit, streamRegenerate, streamSessionChat } from '@/api/chat'
+import { confirmAction, rejectAction } from '@/api/assistant'
+import { uploadImage } from '@/api/upload'
+
+let localSequence = 0
+const localId = () => `local-${++localSequence}`
+const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+function normalizeMessage(message) {
+  return {
+    ...message,
+    content: message.content || '',
+    status: message.status || 'success',
+    model: message.model || '',
+    imageUrls: Array.isArray(message.imageUrls) ? message.imageUrls : [],
+    references: Array.isArray(message.references) ? message.references : [],
+    toolCalls: Array.isArray(message.toolCalls) ? message.toolCalls : [],
+    proposal: message.proposal || null,
+    errorMsg: message.errorMsg || '',
+  }
+}
+
+function createAssistant(model = '') {
+  return normalizeMessage({
+    id: localId(),
+    role: 'assistant',
+    content: '',
+    status: 'streaming',
+    model,
+  })
+}
+
+export const useChatStore = defineStore('chat', {
+  state: () => ({
+    session: null,
+    messages: [],
+    models: [],
+    selectedModel: '',
+    isStreaming: false,
+    activeController: null,
+    attachedImage: null,
+    loading: false,
+    error: '',
+    historyPage: 1,
+    historySize: 50,
+    historyTotal: 0,
+  }),
+  getters: {
+    selectedModelInfo: (state) => state.models.find((item) => item.name === state.selectedModel) || null,
+    canUseImage() {
+      return Boolean(this.selectedModelInfo?.vision)
+    },
+  },
+  actions: {
+    async loadModels() {
+      const data = await listModels()
+      this.models = Array.isArray(data?.models) ? data.models : []
+      if (!this.selectedModel || !this.models.some((item) => item.name === this.selectedModel)) {
+        this.selectedModel = data?.defaultModel || this.models[0]?.name || ''
+      }
+    },
+    applySession(session) {
+      this.session = session ? { ...session } : null
+      if (session?.model) this.selectedModel = session.model
+    },
+    syncSession(session) {
+      if (session && this.session && session.id === this.session.id) {
+        this.session = { ...this.session, ...session }
+        if (!this.isStreaming && session.model) this.selectedModel = session.model
+      }
+    },
+    async openSession(id) {
+      if (this.isStreaming) this.stop()
+      this.loading = true
+      this.error = ''
+      try {
+        const [session, history] = await Promise.all([
+          getSession(id),
+          listMessages(id, { page: 1, size: this.historySize }),
+        ])
+        this.applySession(session)
+        const list = (history?.list || [])
+          .filter((item) => item.status !== 'superseded')
+          .sort((a, b) => Number(a.id) - Number(b.id))
+          .map(normalizeMessage)
+        this.messages = list
+        this.historyPage = Number(history?.page) || 1
+        this.historyTotal = Number(history?.total) || list.length
+      } catch (error) {
+        this.messages = []
+        this.session = null
+        this.error = error?.message || '加载会话失败'
+      } finally {
+        this.loading = false
+      }
+    },
+    async openLatestOrCreate() {
+      const data = await listSessions({ page: 1, size: 1, archived: 0 })
+      const latest = data?.list?.[0]
+      if (latest) {
+        if (this.isStreaming) this.stop()
+        await this.openSession(latest.id)
+        return { session: this.session, created: false }
+      }
+      const session = await this.createNewSession()
+      return { session, created: true }
+    },
+    async createNewSession() {
+      if (this.isStreaming) this.stop()
+      const session = await createSession({ model: this.selectedModel || undefined })
+      this.applySession(session)
+      this.messages = []
+      this.historyPage = 1
+      this.historyTotal = 0
+      this.error = ''
+      this.removeImage()
+      return session
+    },
+    resetSession() {
+      if (this.isStreaming) this.stop()
+      this.session = null
+      this.messages = []
+      this.historyPage = 1
+      this.historyTotal = 0
+      this.error = ''
+      this.removeImage()
+    },
+    attachImage(file) {
+      if (!file) return false
+      if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+        this.error = '仅接受 PNG、JPG 或 WebP 图片。'
+        return false
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        this.error = '图片不能超过 5 MB。'
+        return false
+      }
+      if (!this.canUseImage) {
+        this.error = '当前模型不支持图片识别，请先切换到带“视觉”标记的模型。'
+        return false
+      }
+      this.removeImage()
+      this.attachedImage = {
+        file,
+        name: file.name,
+        previewUrl: URL.createObjectURL(file),
+      }
+      this.error = ''
+      return true
+    },
+    removeImage({ revoke = true } = {}) {
+      if (revoke && this.attachedImage?.previewUrl) {
+        URL.revokeObjectURL(this.attachedImage.previewUrl)
+      }
+      this.attachedImage = null
+    },
+    streamHandlers(assistant) {
+      return {
+        onStart: (data) => {
+          if (data?.messageId !== undefined) assistant.id = data.messageId
+          if (data?.userMessageId !== undefined) {
+            for (let i = this.messages.length - 1; i >= 0; i -= 1) {
+              const item = this.messages[i]
+              if (item.role === 'user' && String(item.id).startsWith('local-')) {
+                item.id = data.userMessageId
+                break
+              }
+            }
+          }
+          if (data?.model) assistant.model = data.model
+          if (data?.sessionId && this.session && this.session.id !== data.sessionId) {
+            this.session.id = data.sessionId
+          }
+        },
+        onDelta: (data) => {
+          if (typeof data?.content === 'string') assistant.content += data.content
+        },
+        onToolCall: (data) => {
+          if (!data?.name) return
+          let index = -1
+          for (let i = assistant.toolCalls.length - 1; i >= 0; i -= 1) {
+            const item = assistant.toolCalls[i]
+            if (item.name === data.name && item.status === 'start') {
+              index = i
+              break
+            }
+          }
+          if (data.status === 'start') {
+            assistant.toolCalls.push({ ...data })
+          } else if (index >= 0) {
+            assistant.toolCalls[index] = { ...assistant.toolCalls[index], ...data }
+          } else {
+            assistant.toolCalls.push({ ...data })
+          }
+        },
+        onReference: (data) => {
+          assistant.references = Array.isArray(data?.items) ? data.items : []
+        },
+        onProposal: (data) => {
+          assistant.proposal = { ...data, status: 'PROPOSED', resultJson: null, busy: false }
+        },
+        onDone: (data) => {
+          assistant.status = data?.status === 'error' ? 'error' : 'success'
+          if (data?.model) assistant.model = data.model
+          if (typeof data?.content === 'string') assistant.content = data.content
+          assistant.usage = data || null
+        },
+        onError: (data) => {
+          assistant.status = 'error'
+          assistant.errorMsg = data?.message || '模型调用失败，请稍后重试。'
+          this.error = assistant.errorMsg
+        },
+      }
+    },
+    async runStream(assistant, start) {
+      const sessionId = this.session?.id
+      this.isStreaming = true
+      this.error = ''
+      const controller = new AbortController()
+      this.activeController = controller
+      const handlers = this.streamHandlers(assistant)
+      try {
+        await start(handlers, controller.signal)
+        if (assistant.status === 'streaming') assistant.status = 'success'
+      } catch (error) {
+        if (error?.name === 'AbortError') {
+          if (assistant.status === 'streaming') assistant.status = 'aborted'
+        } else {
+          assistant.status = 'error'
+          assistant.errorMsg = error?.message || '发送失败，请重试。'
+          this.error = assistant.errorMsg
+        }
+      } finally {
+        if (this.activeController === controller) {
+          this.activeController = null
+          this.isStreaming = false
+        }
+        if (this.session?.id === sessionId) {
+          try {
+            const session = await getSession(sessionId)
+            this.syncSession(session)
+          } catch {
+            // The conversation itself stays usable even if refreshing metadata fails.
+          }
+        }
+      }
+    },
+    async send(text) {
+      if (this.isStreaming || !this.session) return false
+      const clean = String(text ?? '').trim()
+      const image = this.attachedImage
+      if (!clean && !image) return false
+      if (image && !this.canUseImage) {
+        this.error = '当前模型不支持图片识别，请先切换到带“视觉”标记的模型。'
+        return false
+      }
+
+      let uploadedUrl = ''
+      if (image) {
+        try {
+          const uploaded = await uploadImage(image.file)
+          uploadedUrl = uploaded?.url || ''
+          if (!uploadedUrl) throw new Error('图片上传失败')
+        } catch (error) {
+          this.error = error?.message || '图片上传失败'
+          return false
+        }
+      }
+
+      const model = this.selectedModel || this.session.model || ''
+      const imageUrls = uploadedUrl ? [uploadedUrl] : []
+      this.messages.push(normalizeMessage({
+        id: localId(),
+        role: 'user',
+        content: clean,
+        model,
+        status: 'success',
+        imageUrls,
+        imagePreview: image?.previewUrl || '',
+        imageName: image?.name || '',
+      }))
+      this.attachedImage = null
+      this.messages.push(createAssistant(model))
+      const assistant = this.messages[this.messages.length - 1]
+      await this.runStream(assistant, (handlers, signal) => (
+        streamSessionChat(this.session.id, { content: clean, model, imageUrls }, handlers, signal)
+      ))
+      return true
+    },
+    async regenerate(assistantId) {
+      if (this.isStreaming || !this.session) return false
+      const lastAssistantIndex = this.messages.map((item) => item.role).lastIndexOf('assistant')
+      const assistantIndex = this.messages.findIndex((item) => item.id === assistantId)
+      if (assistantIndex < 0 || assistantIndex !== lastAssistantIndex) return false
+      this.messages[assistantIndex].status = 'superseded'
+      this.messages.push(createAssistant(this.selectedModel || this.session.model || ''))
+      const assistant = this.messages[this.messages.length - 1]
+      await this.runStream(assistant, (handlers, signal) => (
+        streamRegenerate(this.session.id, { model: this.selectedModel || this.session.model }, handlers, signal)
+      ))
+      return true
+    },
+    async editResend(messageId, text) {
+      if (this.isStreaming || !this.session) return false
+      const clean = String(text ?? '').trim()
+      if (!clean) return false
+      const index = this.messages.findIndex((item) => (
+        item.role === 'user' && (item.id === messageId || String(item.id) === String(messageId))
+      ))
+      if (index < 0) return false
+      const target = this.messages[index]
+      if (target.status === 'superseded') return false
+      const model = this.selectedModel || this.session.model || ''
+      const imageUrls = Array.isArray(target.imageUrls) ? [...target.imageUrls] : []
+      for (let i = index + 1; i < this.messages.length; i += 1) {
+        this.messages[i].status = 'superseded'
+      }
+      target.content = clean
+      target.model = model
+      this.messages.push(createAssistant(model))
+      const assistant = this.messages[this.messages.length - 1]
+      await this.runStream(assistant, (handlers, signal) => (
+        streamEdit(this.session.id, { messageId, content: clean, model, imageUrls }, handlers, signal)
+      ))
+      return true
+    },
+    async handleAction(message, decision) {
+      const proposal = message?.proposal
+      if (!proposal || proposal.busy || proposal.status !== 'PROPOSED') return
+      proposal.busy = true
+      try {
+        const result = decision === 'confirm'
+          ? await confirmAction(proposal.actionId)
+          : await rejectAction(proposal.actionId)
+        proposal.status = String(result?.status || (decision === 'confirm' ? 'EXECUTED' : 'REJECTED')).toUpperCase()
+        proposal.resultJson = result?.resultJson ?? null
+        ElMessage.success(decision === 'confirm' ? '已确认' : '已取消')
+      } catch (error) {
+        if (Number(error?.code) === 60001) proposal.status = 'EXPIRED'
+        ElMessage.error(error?.message || '操作失败')
+      } finally {
+        proposal.busy = false
+      }
+    },
+    stop() {
+      this.activeController?.abort()
+    },
+  },
+})
