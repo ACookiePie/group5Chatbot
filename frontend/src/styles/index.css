@@ -209,8 +209,93 @@ textarea:focus-visible {
   width: 220px;
 }
 
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.filter-bar .el-form-item {
+  margin-bottom: 0;
+}
+
+.filter-select-sm {
+  width: 150px;
+}
+
+.filter-input {
+  width: 220px;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.form-grid-2 {
+  display: grid;
+  gap: 0 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.low-stock-text {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.stat-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  margin-bottom: 20px;
+}
+
+.stat-card {
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stat-value {
+  margin-top: 6px;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-gap {
+  margin-top: 20px;
+}
+
 .vision-tag {
   margin-left: 6px;
+}
+
+.tag-gap {
+  margin-left: 6px;
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  padding: 18px 20px 22px;
+  border-top: 1px solid var(--line);
 }
 
 .sr-only {
@@ -306,6 +391,10 @@ textarea:focus-visible {
 @media (max-width: 560px) {
   .page {
     padding: 20px 14px 36px;
+  }
+
+  .form-grid-2 {
+    grid-template-columns: 1fr;
   }
 
   .page-title {
