@@ -42,9 +42,9 @@
 | GET | `/api/health` | 健康检查，返回 `"up"` | 已实现 |
 | GET | `/api/models` | 可选模型列表，返回 `{ defaultModel, models:[{name,label,vision,tools}] }` | 已实现 |
 | POST | `/api/upload/image` | 图片上传，form-data 字段 `file`，返回 `{ url, fileId }` | 已实现 |
-| POST | `/api/assistant/actions/{id}/confirm` | 确认待确认写操作，返回 `{ actionId, status, resultJson }` | 服务已实现，Controller 由 2 号补 |
+| POST | `/api/assistant/actions/{id}/confirm` | 确认待确认写操作，返回 `{ actionId, status, resultJson }` | 已实现（2 号 `AssistantController`） |
 
-`/api/assistant/actions/{id}/reject` 由 2 号在 AssistantController 中调用 `PendingActionService.reject(id, userId)`。
+`/api/assistant/actions/{id}/reject` 由 2 号 `AssistantController` 调用 `PendingActionService.reject(id, userId)`，同样返回 `{ actionId, status, resultJson }`（取消时 `resultJson` 为 null）。确认、取消都校验归属，越权返回 `40301`；重复处理返回 `60002`，不存在或已过期返回 `60001`。
 
 ## 4. 公共工具能力（非 HTTP）
 
@@ -115,7 +115,7 @@
 
 ### AI 对话（2 号）
 
-所有对话接口均需登录；请求体为 JSON，响应为 `Content-Type: text/event-stream;charset=UTF-8`（SSE，事件见技术文档 6.3）。连接建立前的鉴权、参数、归属、限流等错误按统一 `{ code, message, data }` JSON 返回；SSE 建立后的模型、超时或内部错误通过 `error` 事件返回。
+所有对话接口均需登录；请求体为 JSON，响应为 `Content-Type: text/event-stream;charset=UTF-8`（SSE，事件见技术文档 6.3），并发响应头带 `Cache-Control: no-cache`、`X-Accel-Buffering: no`。连接建立前的鉴权、参数、归属、限流等错误按统一 `{ code, message, data }` JSON 返回；SSE 建立后的模型、超时或内部错误通过 `error` 事件返回。服务端每 15 秒发送 `: ping` 注释保活，单次连接超时 300 秒。
 
 | 方法 | 路径 | 请求体 | 说明 |
 | --- | --- | --- | --- |
@@ -129,8 +129,8 @@ SSE 事件（`event:` + 单行 JSON `data:`）：
 - `delta`：`{ content }`，文本增量。
 - `tool_call`：`{ name, status: "start"|"done", args?, durationMs?, summary? }`。
 - `reference`：`{ items: [{ knowledgeId, name, summary, source }] }`。
-- `action_proposal`：`{ actionId, actionType, title, fields: [{ label, value }], expiresAt }`。
-- `done`：`{ messageId, status: "success", model, promptTokens, completionTokens, latencyMs, refused }`；拒答也以 `done` 返回并带 `refused: true`。
+- `action_proposal`：`{ actionId, actionType, title, fields: [{ label, value }], expiresAt }`，`expiresAt` 格式 `yyyy-MM-dd'T'HH:mm:ss`。
+- `done`：`{ messageId, status: "success", model, promptTokens, completionTokens, latencyMs, refused, content }`；`content` 为最终落库文本（已拼接免责声明或替换为拒答文案），前端以它对齐流式增量与持久化消息；拒答也以 `done` 返回并带 `refused: true`。
 - `error`：`{ code, message }`（如 50200 模型调用失败、50201 模型超时）。
 
 `POST /api/assistant/actions/{id}/confirm` 返回 `{ actionId, status, resultJson }`；`POST /api/assistant/actions/{id}/reject` 返回 `{ actionId, status, resultJson }`（取消时 `resultJson` 可为 null）。两者由 2 号 `AssistantController` 调用 `PendingActionService`，校验归属与幂等；`status` 使用 `PROPOSED` / `CONFIRMED` / `EXECUTED` / `REJECTED` / `EXPIRED` / `FAILED`。
