@@ -44,10 +44,23 @@ public class HerbController {
         }
     }
 
+    private static String trim(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private static Item normalize(Item v) {
+        if (v == null) {
+            return null;
+        }
+        return new Item(trim(v.name()), trim(v.alias()), trim(v.category()), trim(v.nature()), trim(v.meridian()),
+            trim(v.effects()), trim(v.notes()), trim(v.contraindication()), trim(v.source()), v.status(), trim(v.tags()));
+    }
+
     @Transactional
     @AuditLog(module="KNOWLEDGE", action="CREATE")
     @PostMapping("/api/admin/knowledge")
-    public R<?> create(@CurrentUser LoginUser user,@RequestBody Item v) {
+    public R<?> create(@CurrentUser LoginUser user,@RequestBody Item input) {
+        Item v = normalize(input);
         validate(v);
         var deleted = db.queryForList("select id from herb_knowledge where name=? and deleted=1 for update", Long.class,v.name());
         if (!deleted.isEmpty()) {
@@ -62,6 +75,7 @@ public class HerbController {
     }
 
     private void validate(Item v) {
+        if (v == null) throw new BizException(ErrorCode.BAD_REQUEST,"请求体不能为空");
         if (tooLong(v.name(),100) || tooLong(Objects.toString(v.alias(),""),255) || tooLong(v.source(),255)
             || tooLong(Objects.toString(v.category(),""),50) || tooLong(Objects.toString(v.nature(),""),100) || tooLong(Objects.toString(v.meridian(),""),100)
             || Arrays.stream(Objects.toString(v.tags(),"").split("[|,，]")).anyMatch(t -> t.trim().length()>50)
@@ -75,7 +89,8 @@ public class HerbController {
     @Transactional
     @AuditLog(module="KNOWLEDGE", action="UPDATE")
     @PutMapping("/api/admin/knowledge/{id}")
-    public R<?> edit(@PathVariable long id,@RequestBody Item v) {
+    public R<?> edit(@PathVariable long id,@RequestBody Item input) {
+        Item v = normalize(input);
         validate(v);
         if (db.update("update herb_knowledge set name=?,alias=?,category=?,nature=?,meridian=?,effects=?,notes=?,contraindication=?,source=?,status=? where id=? and deleted=0",
             v.name(),Objects.toString(v.alias(),""),Objects.toString(v.category(),""),Objects.toString(v.nature(),""),Objects.toString(v.meridian(),""),v.effects(),v.notes(),v.contraindication(),v.source(),!Boolean.FALSE.equals(v.status()),id)==0) throw new BizException(ErrorCode.NOT_FOUND);

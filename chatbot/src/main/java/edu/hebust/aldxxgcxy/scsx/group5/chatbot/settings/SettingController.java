@@ -9,12 +9,15 @@ import org.springframework.web.bind.annotation.*;
 import lombok.RequiredArgsConstructor;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.crypto.AesUtil;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import org.springframework.transaction.annotation.Transactional;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/settings")
 public class SettingController implements UserModelConfigProvider {
+    private static final int MAX_API_KEY_BYTES = 320;
+
     private final JdbcTemplate db;
     private final AesUtil aes;
     private final ModelConfigService models;
@@ -147,7 +150,7 @@ public class SettingController implements UserModelConfigProvider {
                 key = previous.key();
                 mask = previous.mask();
             } else {
-                check(key.length()<=320,"密钥过长");
+                check(key.getBytes(StandardCharsets.UTF_8).length<=MAX_API_KEY_BYTES,"密钥不能超过 320 字节");
                 mask = "****" + (key.length()>8 ? key.substring(key.length()-4) : "");
                 key = aes.encrypt(key);
             }

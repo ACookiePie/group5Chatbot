@@ -7,7 +7,6 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.ratelimit.RateLimitRule;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.ratelimit.RateLimitRuleMapper;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.ratelimit.RateLimitService;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminRateLimitService {
 
     private final RateLimitRuleMapper ruleMapper;
-    private final RateLimitService rateLimitService;
 
     public List<RateLimitRuleResponse> list() {
         return ruleMapper.selectList(new LambdaQueryWrapper<RateLimitRule>()
@@ -58,7 +56,6 @@ public class AdminRateLimitService {
         }
         rule.setUpdateTime(LocalDateTime.now());
         ruleMapper.updateById(rule);
-        rateLimitService.evictCache();
         return RateLimitRuleResponse.from(rule);
     }
 }

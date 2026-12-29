@@ -29,10 +29,22 @@ public class AnnouncementController {
 
 
 
+    private static String trim(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private static Item normalize(Item v) {
+        if (v == null) {
+            return null;
+        }
+        return new Item(trim(v.title()), trim(v.content()), v.pinned(), v.startTime(), v.endTime(), v.status());
+    }
+
     @Transactional
     @AuditLog(module="ANNOUNCEMENT", action="CREATE")
     @PostMapping("/api/admin/announcements")
-    public R<?> create(@CurrentUser LoginUser user,@RequestBody Item v) {
+    public R<?> create(@CurrentUser LoginUser user,@RequestBody Item input) {
+        Item v = normalize(input);
         validate(v);
         db.update("insert into announcement(title,content,pinned,start_time,end_time,status,create_by) values(?,?,?,?,?,?,?)",
             v.title(),v.content(),Boolean.TRUE.equals(v.pinned()),v.startTime(),v.endTime(),!Boolean.FALSE.equals(v.status()),user.userId());
@@ -41,14 +53,15 @@ public class AnnouncementController {
     }
 
     private void validate(Item v) {
-        if (v.title()==null || v.title().length()>100 || (v.content()!=null && v.content().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65535) || v.title().isBlank() || v.content()==null || v.content().isBlank() || (v.startTime()!=null && v.endTime()!=null && !v.endTime().isAfter(v.startTime())))
+        if (v == null || v.title()==null || v.title().length()>100 || (v.content()!=null && v.content().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65535) || v.title().isBlank() || v.content()==null || v.content().isBlank() || (v.startTime()!=null && v.endTime()!=null && !v.endTime().isAfter(v.startTime())))
             throw new BizException(ErrorCode.BAD_REQUEST,"请填写标题、正文并检查生效时间");
     }
 
     @Transactional
     @AuditLog(module="ANNOUNCEMENT", action="UPDATE")
     @PutMapping("/api/admin/announcements/{id}")
-    public R<?> edit(@PathVariable long id,@RequestBody Item v) {
+    public R<?> edit(@PathVariable long id,@RequestBody Item input) {
+        Item v = normalize(input);
         validate(v);
         if (db.update("update announcement set title=?,content=?,pinned=?,start_time=?,end_time=?,status=? where id=? and deleted=0",
             v.title(),v.content(),Boolean.TRUE.equals(v.pinned()),v.startTime(),v.endTime(),!Boolean.FALSE.equals(v.status()),id)==0) throw new BizException(ErrorCode.NOT_FOUND);

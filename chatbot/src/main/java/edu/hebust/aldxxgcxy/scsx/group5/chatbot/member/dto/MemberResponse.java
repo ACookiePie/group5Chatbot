@@ -1,6 +1,7 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.crypto.MaskUtil;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.entity.MemberEntity;
 
 import java.time.LocalDateTime;
@@ -23,10 +24,18 @@ public record MemberResponse(
         LocalDateTime updateTime
 ) {
     public static MemberResponse from(MemberEntity entity) {
+        return from(entity, false);
+    }
+
+    public static MemberResponse masked(MemberEntity entity) {
+        return from(entity, true);
+    }
+
+    private static MemberResponse from(MemberEntity entity, boolean maskPhone) {
         return new MemberResponse(
                 entity.getId(),
                 entity.getName(),
-                entity.getPhone(),
+                maskPhone ? MaskUtil.maskPhone(entity.getPhone()) : entity.getPhone(),
                 entity.getGender(),
                 entity.getAge(),
                 entity.getLevel(),

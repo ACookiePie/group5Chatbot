@@ -222,7 +222,42 @@ class SettingsIntegrationTest {
         assertThat(masked.length()).isLessThanOrEqualTo(4000);
     }
 
-    @Test void rejectNonAdmin() throws Exception {
+     @Test void apiKeyLengthUsesUtf8BytesAndContentFieldsAreTrimmed() throws Exception {
+         String auth = "Bearer " + login("admin", "admin123");
+         String service = """
+             {"theme":"system","active":"s1","services":[{"id":"s1","name":"trim-test","baseUrl":"https://1.1.1.1","enabled":true,"key":"%s","model":"qwen-plus","models":["qwen-plus"]}]}
+             """;
+         mockMvc.perform(put("/api/settings").header("Authorization", auth)
+                 .contentType(MediaType.APPLICATION_JSON).content(service.formatted("药".repeat(107))))
+             .andExpect(jsonPath("$.code").value(40001));
+         mockMvc.perform(put("/api/settings").header("Authorization", auth)
+                 .contentType(MediaType.APPLICATION_JSON).content(service.formatted("药".repeat(106))))
+             .andExpect(jsonPath("$.code").value(0));
+
+         String herbName = "trim测试" + java.util.UUID.randomUUID();
+         mockMvc.perform(post("/api/admin/knowledge").header("Authorization", auth)
+                 .contentType(MediaType.APPLICATION_JSON).content("""
+                     {"name":"  %s  ","alias":"  别名  ","category":"  补虚药  ","nature":"  甘  ","meridian":"  归脾经  ","effects":"  功效  ","notes":"  注意  ","contraindication":"  禁忌  ","source":"  出处  ","tags":"  标签  "}
+                     """.formatted(herbName)))
+             .andExpect(jsonPath("$.code").value(0));
+         assertThat(db.queryForObject("select name from herb_knowledge where name = ?", String.class, herbName))
+                 .isEqualTo(herbName);
+         assertThat(db.queryForObject("select source from herb_knowledge where name = ?", String.class, herbName))
+                 .isEqualTo("出处");
+
+         String announcementTitle = "trim公告" + java.util.UUID.randomUUID();
+         mockMvc.perform(post("/api/admin/announcements").header("Authorization", auth)
+                 .contentType(MediaType.APPLICATION_JSON).content("""
+                     {"title":"  %s  ","content":"  公告正文  "}
+                     """.formatted(announcementTitle)))
+             .andExpect(jsonPath("$.code").value(0));
+         assertThat(db.queryForObject("select title from announcement where title = ?", String.class, announcementTitle))
+                 .isEqualTo(announcementTitle);
+         assertThat(db.queryForObject("select content from announcement where title = ?", String.class, announcementTitle))
+                 .isEqualTo("公告正文");
+     }
+
+     @Test void rejectNonAdmin() throws Exception {
         String token=register("herb_"+java.util.UUID.randomUUID().toString().substring(0,8),"Herbal456","Reader");
         for(String path: java.util.List.of("knowledge","announcements")) {
             mockMvc.perform(post("/api/admin/"+path).header("Authorization","Bearer "+token)

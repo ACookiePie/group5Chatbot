@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, EditPen, Plus, Refresh, Search } from '@element-plus/icons-vue'
-import { createMember, deleteMember, searchMembers, updateMember } from '@/api/member'
+import { createMember, deleteMember, getMember, searchMembers, updateMember } from '@/api/member'
 import { formatDateTime } from '@/utils/format'
 import {
   GENDER_LABELS,
@@ -120,12 +120,17 @@ function openCreate() {
   formRef.value?.clearValidate()
 }
 
-function openEdit(row) {
+async function openEdit(row) {
   dialogMode.value = 'edit'
   editingId.value = row.id
-  assignForm(row)
-  dialogVisible.value = true
-  formRef.value?.clearValidate()
+  try {
+    const detail = await getMember(row.id)
+    assignForm(detail)
+    dialogVisible.value = true
+    formRef.value?.clearValidate()
+  } catch {
+    // 公共请求层已统一展示错误信息。
+  }
 }
 
 async function saveMember() {

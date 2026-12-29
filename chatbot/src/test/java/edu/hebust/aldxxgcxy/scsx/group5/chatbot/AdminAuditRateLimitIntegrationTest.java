@@ -72,6 +72,23 @@ class AdminAuditRateLimitIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(40300));
+
+        mockMvc.perform(put("/api/admin/users/2/status")
+                        .with(request -> {
+                            request.setRemoteAddr("192.168.1.50");
+                            return request;
+                        })
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .header("X-Forwarded-For", "203.0.113.9")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":1}"))
+                .andExpect(status().isOk());
+        AuditLogRecord audit = auditLogRecordMapper.selectOne(new LambdaQueryWrapper<AuditLogRecord>()
+                .eq(AuditLogRecord::getModule, "ADMIN_USER")
+                .eq(AuditLogRecord::getAction, "UPDATE_STATUS")
+                .orderByDesc(AuditLogRecord::getId)
+                .last("LIMIT 1"));
+        assertEquals("192.168.1.50", audit.getIp());
     }
 
     @Test
@@ -94,6 +111,11 @@ class AdminAuditRateLimitIntegrationTest {
                 .andExpect(jsonPath("$.data.limitCount").value(5))
                 .andExpect(jsonPath("$.data.description").value("调整后"));
         assertEquals(5, rateLimitService.getRule("chat:perMinute").getLimitCount().intValue());
+        RateLimitRule direct = rateLimitRuleMapper.selectOne(new LambdaQueryWrapper<RateLimitRule>()
+                .eq(RateLimitRule::getDimension, "chat:perMinute"));
+        direct.setLimitCount(7);
+        rateLimitRuleMapper.updateById(direct);
+        assertEquals(7, rateLimitService.getRule("chat:perMinute").getLimitCount().intValue());
 
         mockMvc.perform(put("/api/admin/rate-limits/chat:perMinute")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)

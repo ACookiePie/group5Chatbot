@@ -276,7 +276,8 @@ class AuthMemberIntegrationTest {
                         .param("level", "金卡"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(1))
-                .andExpect(jsonPath("$.data.list[0].id").value(id));
+                .andExpect(jsonPath("$.data.list[0].id").value(id))
+                .andExpect(jsonPath("$.data.list[0].phone").value("139****1234"));
 
         mockMvc.perform(get("/api/admin/members")
                         .header("Authorization", "Bearer " + adminToken)
@@ -310,6 +311,7 @@ class AuthMemberIntegrationTest {
 
         mockMvc.perform(get("/api/admin/members/" + id).header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.phone").value("13900001234"))
                 .andExpect(jsonPath("$.data.tags[0]").value("情志调养"));
 
         mockMvc.perform(delete("/api/admin/members/" + id).header("Authorization", "Bearer " + adminToken))
@@ -437,6 +439,32 @@ class AuthMemberIntegrationTest {
         assertThat(phone).isEqualTo("138****0001");
         assertThat(result).doesNotContain("13800000001");
         assertThat(result).doesNotContain("偏好艾灸调理");
+    }
+
+    @Test
+    void memberQueryToolFiltersByLevelAndCapsAtTen() {
+        UserEntity admin = findUser("admin");
+        ToolContext context = new ToolContext(Map.of("userId", admin.getId()));
+        for (int i = 0; i < 12; i++) {
+            MemberEntity member = new MemberEntity();
+            member.setName("限额会员" + i);
+            member.setPhone("1370000" + String.format("%04d", 2000 + i));
+            member.setGender("男");
+            member.setAge(30);
+            member.setLevel(i < 2 ? "测试等级" : "普通");
+            member.setTags("");
+            member.setRemark("");
+            member.setCreateBy(1L);
+            member.setDeleted(0);
+            memberMapper.insert(member);
+        }
+
+        String filtered = memberQueryTool.queryMembers("", "测试等级", 10, context);
+        assertThat(((Number) JsonPath.read(filtered, "$.rows")).intValue()).isEqualTo(2);
+        assertThat(filtered).contains("\"level\":\"测试等级\"").doesNotContain("\"level\":\"普通\"");
+
+        String capped = memberQueryTool.queryMembers("", null, 50, context);
+        assertThat(((Number) JsonPath.read(capped, "$.rows")).intValue()).isEqualTo(10);
     }
 
     @Test

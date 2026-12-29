@@ -41,7 +41,7 @@
 | --- | --- | --- | --- |
 | GET | `/api/health` | 健康检查，返回 `"up"` | 已实现 |
 | GET | `/api/models` | 可选模型列表，返回 `{ defaultModel, models:[{name,label,vision,tools}] }` | 已实现 |
-| POST | `/api/upload/image` | 图片上传，form-data 字段 `file`，返回 `{ url, fileId }` | 已实现 |
+| POST | `/api/upload/image` | 图片上传，form-data 字段 `file`，校验扩展名、MIME 与文件魔数，返回 `{ url, fileId }` | 已实现 |
 | POST | `/api/assistant/actions/{id}/confirm` | 确认待确认写操作，返回 `{ actionId, status, resultJson }` | 服务已实现，Controller 由 2 号补 |
 
 `/api/assistant/actions/{id}/reject` 由 2 号在 AssistantController 中调用 `PendingActionService.reject(id, userId)`。
@@ -120,17 +120,18 @@
 - GET /api/settings 返回当前用户的 theme（system/light/dark）、active（服务 ID，空串回退平台）、services 数组。PUT /api/settings 提交完整配置，返回脱敏结果。
 - PUT /api/settings/theme 仅更新主题，请求体 `{"theme":"light|dark|system"}`，不受已保存服务模型停用或域名解析状态影响。
 - 服务包含 id、name、baseUrl（公网 HTTPS）、enabled、model（默认）、models（平台模型 ID 数组）、options（模型 ID 对应 alias 与 params）。params 支持 temperature、maxTokens、contextWindow、reasoningEffort。contextWindow 由 2 号接入后用于本地历史裁剪，当前只保存并随 ModelConfig 下发，不传给供应商。key 仅写入，读取时为空串，mask 为脱敏值。保留原地址时空 key 沿用旧密钥，新增或改地址必须提供密钥；保存时仅对新增或 baseUrl 变更的服务重新解析和校验域名。若原服务全部模型下架，前端停用该服务并清空默认选择。提交空模型列表且未更改地址和密钥时，后端保留原服务的加密配置并禁止调用，其他服务仍可独立保存。
+- `PUT /api/settings` 的 `key` 不能超过 320 UTF-8 字节（保证 AES-GCM+Base64 密文可写入 `api_key_enc` 列）。
 - GET /api/usage/summary 和 GET /api/usage/logs 支持 start、end（yyyy-MM-dd，含首尾日）、model、type（chat/tool）、status（success/error/aborted）。仅查询本人记录，不含 demo。
 - 汇总返回 calls、sessions、messages、prompt、completion、tokens、successes、errors、aborted、daily（dayKey、prompt、completion、tokens、calls）、byModel（model、tokens、calls）和 modelNames。
 - 日志 page 从 1 开始，每页 20 条，返回 list、total、page、size。行字段为 id、createTime、model、requestType、promptTokens、completionTokens、totalTokens、latencyMs、status。dayKey 为 yyyy-MM-dd，时间按库内本地时间返回，例如 2026-12-29T08:00:00。
 
 ### 中药知识库（4 号）
 GET /api/knowledge 和 GET /api/knowledge/{id} 只返回启用且未删除的条目。管理员在 /api/admin/knowledge 使用 GET 列表、POST 新增，追加 /{id} 后 PUT 更新、DELETE 软删除。
-字段为 name（必填，最多 100 字符）、alias、category、nature、meridian、effects、notes、contraindication、source（必填，最多 255 字符）、tags（分隔符为 | 或逗号，每项最多 50 字符）、status（默认启用）。CSV 在前端预览并逐条 POST，同名已删除条目会恢复。
+字段为 name（必填，最多 100 字符）、alias、category、nature、meridian、effects、notes、contraindication、source（必填，最多 255 字符）、tags（分隔符为 | 或逗号，每项最多 50 字符）、status（默认启用）；文本字段写入前去除首尾空白。CSV 在前端预览并逐条 POST，同名已删除条目会恢复。
 
 ### 公告（4 号）
 GET /api/announcements 按置顶优先返回有效公告。管理员在 /api/admin/announcements 使用 GET 列表、POST 新增，追加 /{id} 后 PUT 更新、DELETE 软删除。
-title（最多 100 字符）与 content 必填，pinned 默认 false，status 默认 true。startTime、endTime 允许为空，采用本地时间格式 2026-12-29T08:00:00，含开始、不含结束。
+title（最多 100 字符）与 content 必填，pinned 默认 false，status 默认 true；title/content 写入前去除首尾空白。startTime、endTime 允许为空，采用本地时间格式 2026-12-29T08:00:00，含开始、不含结束。
 
 ### AI 工具（3 号，按技术文档 6.4）
 
@@ -141,7 +142,7 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 | `proposeUpdateAppointmentStatus` | `UPDATE_APPOINTMENT_STATUS` | 生成修改预约状态提案：`appointmentId`、`status`（目标状态）；先校验合法流转，非法流转抛 `40901` 不生成提案 |
 | `proposeCreateServiceOrder` | `CREATE_SERVICE_ORDER` | 生成新增服务单提案：`memberId?`（优先）或唯一匹配的 `memberName`、`project`、`serverName`、`startTime?`（为空取当前时间，兼容 ISO 本地时间）、`materialNote?` |
 
-提案 `payload_json` 保存执行所需完整参数（时间统一 `yyyy-MM-dd HH:mm:ss`），`preview_json` 为 `[{ label, value }]` 数组，对应 `action_proposal` 事件的 `fields`。确认接口由 2 号 `AssistantController` 调 `PendingActionService.confirm`，执行器（`ActionHandler`）在 `biz/appointment/handler`。
+提案 `payload_json` 保存执行所需完整参数（时间统一 `yyyy-MM-dd HH:mm:ss`），`preview_json` 为 `[{ label, value }]` 数组，对应 `action_proposal` 事件的 `fields`。写提案工具要求 `ToolContext` 同时提供 `userId`、`sessionId`、`messageId`，缺失任一上下文返回 `40001`，避免幂等键退化为跨会话/消息复用。确认接口由 2 号 `AssistantController` 调 `PendingActionService.confirm`，执行器（`ActionHandler`）在 `biz/appointment/handler`。
 
 ### 会员（1 号）
 
@@ -149,8 +150,8 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/admin/members` | 分页搜索，参数 `keyword`、`gender`、`level`、`page`、`size` |
-| GET | `/api/admin/members/{id}` | 会员详情 |
+| GET | `/api/admin/members` | 分页搜索，参数 `keyword`、`gender`、`level`、`page`、`size`；列表的 `phone` 默认脱敏为 `138****1234` |
+| GET | `/api/admin/members/{id}` | 会员详情；返回明文 `phone` 供管理员编辑表单回填 |
 | POST | `/api/admin/members` | 新建会员，写审计日志 |
 | PUT | `/api/admin/members/{id}` | 更新会员，写审计日志 |
 | DELETE | `/api/admin/members/{id}` | 逻辑删除并释放手机号唯一约束，写审计日志 |
@@ -160,7 +161,7 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 - `keyword` 按字面匹配姓名、手机号、标签、备注，`%`、`_` 不作为通配符。
 - 分页响应沿用公共 `{ list, total, page, size }`。
 - 删除后同一手机号可重新建档。
-- AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，只读、最多 20 条，手机号脱敏，不返回备注。
+- AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，支持 `keyword`（姓名/手机号/标签/备注）、`level`（会员等级，可为空）、`limit`（1-10，默认 10），只读、最多返回 10 条，手机号脱敏，不返回备注。
 - `/api/members/options` 仅用于业务表单选择会员，属于登录用户可用的只读窄接口；需求 2.3 要求普通店员可查看门店会员数据，因此未放在 `/api/admin/**` 下。
 
 ### 预约与服务单（3 号）
@@ -248,6 +249,6 @@ AI 工具（5 号）：
 | --- | --- | --- |
 | GET | `/api/admin/audit` | 审计日志分页：`module`、`username`（模糊）、`success`（0/1）、`dateStart`、`dateEnd`（`yyyy-MM-dd`）、`page`、`size`；返回 `{ id, userId, username, module, action, method, path, paramsMasked, ip, success, errorMsg, durationMs, createTime }`，其中 `paramsMasked` 为写入时脱敏内容 |
 | GET | `/api/admin/rate-limits` | 限流规则列表 |
-| PUT | `/api/admin/rate-limits/{dimension}` | 更新限流规则，body `{ limitCount, windowSeconds, enabled, description? }`；`enabled=1` 时 `limitCount` 必须 ≥1，`windowSeconds` 取 1-86400；更新后清空当前实例规则缓存即时生效；维度如 `chat:perMinute`、`chat:perDay`，不存在返回 `40400` |
+| PUT | `/api/admin/rate-limits/{dimension}` | 更新限流规则，body `{ limitCount, windowSeconds, enabled, description? }`；`enabled=1` 时 `limitCount` 必须 ≥1，`windowSeconds` 取 1-86400；规则实时读取数据库，多实例下更新后即时生效；维度如 `chat:perMinute`、`chat:perDay`，不存在返回 `40400` |
 
-审计日志中的写操作（用户状态/角色/密码、平台配置、限流配置、库存与流水等）由 `@AuditLog` 切面写入 `audit_log`；库存与后台操作模块名分别为 `INVENTORY`、`ADMIN_USER`、`PLATFORM_CONFIG`、`RATE_LIMIT`。
+审计日志中的写操作（用户状态/角色/密码、平台配置、限流配置、库存与流水等）由 `@AuditLog` 切面写入 `audit_log`；库存与后台操作模块名分别为 `INVENTORY`、`ADMIN_USER`、`PLATFORM_CONFIG`、`RATE_LIMIT`。审计 IP 与登录日志统一使用 `ClientIpResolver`：仅请求来自 `TRUSTED_PROXIES` 时采信 `X-Forwarded-For` / `X-Real-IP`。

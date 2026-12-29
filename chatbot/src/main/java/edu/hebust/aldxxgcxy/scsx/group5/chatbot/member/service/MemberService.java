@@ -53,7 +53,7 @@ public class MemberService {
         query.orderByDesc(MemberEntity::getUpdateTime).orderByDesc(MemberEntity::getId);
         Page<MemberEntity> result = memberMapper.selectPage(new Page<>(safePage, safeSize), query);
         List<MemberResponse> list = result.getRecords().stream()
-                .map(MemberResponse::from)
+                .map(MemberResponse::masked)
                 .toList();
         return PageResult.of(list, result.getTotal(), result.getCurrent(), result.getSize());
     }
@@ -85,12 +85,7 @@ public class MemberService {
         if (value.length() > 50) {
             throw new BizException(ErrorCode.BAD_REQUEST, "会员姓名关键字最多 50 个字符");
         }
-        LambdaQueryWrapper<MemberEntity> query = Wrappers.<MemberEntity>lambdaQuery()
-                .select(MemberEntity::getId)
-                .apply("name LIKE CONCAT('%', {0}, '%') " + LikeEscape.ESCAPE_SQL, LikeEscape.escape(value))
-                .orderByAsc(MemberEntity::getId)
-                .last("LIMIT 500");
-        return memberMapper.selectList(query).stream().map(MemberEntity::getId).toList();
+        return memberMapper.selectIdsByNameLikeIncludingDeleted(LikeEscape.escape(value));
     }
 
     public Map<Long, String> namesByIds(Collection<Long> ids) {
@@ -103,6 +98,21 @@ public class MemberService {
             return result;
         }
         for (MemberEntity member : memberMapper.selectByIds(distinct)) {
+            result.put(member.getId(), member.getName());
+        }
+        return result;
+    }
+
+    public Map<Long, String> namesByIdsIncludingDeleted(Collection<Long> ids) {
+        Map<Long, String> result = new HashMap<>();
+        if (ids == null || ids.isEmpty()) {
+            return result;
+        }
+        List<Long> distinct = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return result;
+        }
+        for (MemberEntity member : memberMapper.selectNamesByIdsIncludingDeleted(distinct)) {
             result.put(member.getId(), member.getName());
         }
         return result;
@@ -163,9 +173,16 @@ public class MemberService {
     }
 
     public List<MemberEntity> searchForTool(String keyword, int limit) {
-        int safeLimit = Math.min(Math.max(limit, 1), 20);
+        return searchForTool(keyword, null, limit);
+    }
+
+    public List<MemberEntity> searchForTool(String keyword, String level, int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 10);
         LambdaQueryWrapper<MemberEntity> query = Wrappers.lambdaQuery();
         applyKeyword(query, keyword);
+        if (level != null && !level.isBlank()) {
+            query.eq(MemberEntity::getLevel, level.trim());
+        }
         query.orderByDesc(MemberEntity::getUpdateTime).orderByDesc(MemberEntity::getId);
         Page<MemberEntity> result = memberMapper.selectPage(new Page<>(1, safeLimit, false), query);
         return result.getRecords();
