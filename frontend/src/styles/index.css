@@ -743,6 +743,7 @@ textarea:focus-visible {
   }
 }
 
+
 /* Personal settings, knowledge and usage */
 :root {
   --input-series: #216b55;
@@ -1172,4 +1173,151 @@ html.dark {
       width: 46%;
     }
   }
+}
+
+/* 3 号：会话侧栏组件（SessionSidebar.vue） */
+.session-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 320px;
+  padding: 12px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  box-sizing: border-box;
+}
+
+.session-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.session-tabs {
+  margin-top: -4px;
+}
+
+.session-state {
+  padding: 8px 0;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 80px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-item {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.session-item:hover {
+  border-color: var(--line-strong);
+}
+
+.session-item.is-active {
+  border-color: var(--primary);
+  background: var(--primary-pale);
+}
+
+.session-item-main {
+  min-width: 0;
+}
+
+.session-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.session-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.session-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+@media (max-width: 900px) {
+  .session-sidebar {
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+.error-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--paper);
+}
+
+.error-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 32px 28px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.error-kicker {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--primary);
+}
+
+.error-kicker--warn {
+  color: var(--accent);
+}
+
+.error-title {
+  margin: 16px 0 8px;
+  font-size: 20px;
+  color: var(--ink);
+}
+
+.error-desc {
+  margin: 0 0 24px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.error-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
 }

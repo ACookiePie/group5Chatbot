@@ -5,12 +5,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Bell, DataLine,
   Box,
+  Calendar,
   Collection,
   DataAnalysis,
   Document,
   Menu,
   Setting,
   SwitchButton,
+  Tickets,
   Timer,
   User,
 } from '@element-plus/icons-vue'
@@ -36,6 +38,8 @@ const navItems = computed(() => {
     items.push({ path: '/admin/audit', label: '审计日志', icon: Document })
     items.push({ path: '/admin/rate-limit', label: '限流配置', icon: Timer })
   }
+  items.push({ path: '/appointments', label: '预约管理', icon: Calendar })
+  items.push({ path: '/service-orders', label: '服务单管理', icon: Tickets })
   items.push({ path: '/inventory', label: '库存管理', icon: Box })
   items.push({ path: '/account', label: '账户设置', icon: Setting })
   items.push(

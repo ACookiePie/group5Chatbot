@@ -54,6 +54,8 @@ public class ChatModelFactory {
             var restricted = PublicEndpoint.client(timeout);
             transport.interceptor(chain -> {
                 if (!chain.request().url().isHttps()) throw new java.io.IOException("HTTPS required");
+                // Literal IPs can skip OkHttp's DNS hook. Validate the final normalized host too.
+                PublicEndpoint.resolve(chain.request().url().host());
                 return restricted.newCall(chain.request()).execute();
             });
         }

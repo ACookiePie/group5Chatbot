@@ -148,6 +148,13 @@ class SettingsIntegrationTest {
         return JsonPath.read(result.getResponse().getContentAsString(), "$.data.token");
     }
 
+    @Test void publicClientRestrictsDestinations() {
+        var client=edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.PublicEndpoint.client(java.time.Duration.ofSeconds(2));
+        assertThat(client.followRedirects()).isFalse();
+        assertThat(client.followSslRedirects()).isFalse();
+        assertThatThrownBy(() -> client.dns().lookup("127.0.0.1")).isInstanceOf(java.net.UnknownHostException.class);
+    }
+
     @Test void rejectNonAdmin() throws Exception {
         String token=register("herb_"+java.util.UUID.randomUUID().toString().substring(0,8),"Herbal456","Reader");
         for(String path: java.util.List.of("knowledge","announcements")) {

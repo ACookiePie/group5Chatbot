@@ -5,19 +5,25 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.LikeEscape;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageResult;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.CreateMemberRequest;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.MemberBrief;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.MemberOptionResponse;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.MemberResponse;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.UpdateMemberRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.entity.MemberEntity;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.mapper.MemberMapper;
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDateTime;
-import java.util.LinkedHashSet;
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -54,6 +60,61 @@ public class MemberService {
 
     public MemberResponse getById(Long id) {
         return MemberResponse.from(requireMember(id));
+    }
+
+    public MemberBrief requireBrief(Long id) {
+        return MemberBrief.from(requireMember(id));
+    }
+
+    public List<MemberBrief> findBriefsByExactName(String name) {
+        if (name == null || name.isBlank()) {
+            return List.of();
+        }
+        LambdaQueryWrapper<MemberEntity> query = Wrappers.<MemberEntity>lambdaQuery()
+                .eq(MemberEntity::getName, name.trim())
+                .orderByAsc(MemberEntity::getId)
+                .last("LIMIT 2");
+        return memberMapper.selectList(query).stream().map(MemberBrief::from).toList();
+    }
+
+    public List<Long> findIdsByNameLike(String name) {
+        if (name == null || name.isBlank()) {
+            return List.of();
+        }
+        String value = name.trim();
+        if (value.length() > 50) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "会员姓名关键字最多 50 个字符");
+        }
+        LambdaQueryWrapper<MemberEntity> query = Wrappers.<MemberEntity>lambdaQuery()
+                .select(MemberEntity::getId)
+                .apply("name LIKE CONCAT('%', {0}, '%') " + LikeEscape.ESCAPE_SQL, LikeEscape.escape(value))
+                .orderByAsc(MemberEntity::getId)
+                .last("LIMIT 500");
+        return memberMapper.selectList(query).stream().map(MemberEntity::getId).toList();
+    }
+
+    public Map<Long, String> namesByIds(Collection<Long> ids) {
+        Map<Long, String> result = new HashMap<>();
+        if (ids == null || ids.isEmpty()) {
+            return result;
+        }
+        List<Long> distinct = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return result;
+        }
+        for (MemberEntity member : memberMapper.selectByIds(distinct)) {
+            result.put(member.getId(), member.getName());
+        }
+        return result;
+    }
+
+    public List<MemberOptionResponse> searchOptions(String keyword, long limit) {
+        long safeLimit = Math.min(Math.max(limit, 1), 50);
+        LambdaQueryWrapper<MemberEntity> query = Wrappers.lambdaQuery();
+        applyKeyword(query, keyword);
+        query.orderByDesc(MemberEntity::getUpdateTime).orderByDesc(MemberEntity::getId);
+        Page<MemberEntity> result = memberMapper.selectPage(new Page<>(1, safeLimit, false), query);
+        return result.getRecords().stream().map(MemberOptionResponse::from).toList();
     }
 
     @Transactional
@@ -137,22 +198,16 @@ public class MemberService {
         if (value.length() > 50) {
             throw new BizException(ErrorCode.BAD_REQUEST, "搜索关键字最多 50 个字符");
         }
-        String escaped = escapeLike(value);
+        String escaped = LikeEscape.escape(value);
+        String pattern = LikeEscape.ESCAPE_SQL;
         query.and(wrapper -> wrapper
-                .apply("name LIKE CONCAT('%', {0}, '%') ESCAPE '!'", escaped)
+                .apply("name LIKE CONCAT('%', {0}, '%') " + pattern, escaped)
                 .or()
-                .apply("phone LIKE CONCAT('%', {0}, '%') ESCAPE '!'", escaped)
+                .apply("phone LIKE CONCAT('%', {0}, '%') " + pattern, escaped)
                 .or()
-                .apply("tags LIKE CONCAT('%', {0}, '%') ESCAPE '!'", escaped)
+                .apply("tags LIKE CONCAT('%', {0}, '%') " + pattern, escaped)
                 .or()
-                .apply("remark LIKE CONCAT('%', {0}, '%') ESCAPE '!'", escaped));
-    }
-
-    private static String escapeLike(String value) {
-        return value
-                .replace("!", "!!")
-                .replace("%", "!%")
-                .replace("_", "!_");
+                .apply("remark LIKE CONCAT('%', {0}, '%') " + pattern, escaped));
     }
 
     private static String encodeTags(List<String> values) {

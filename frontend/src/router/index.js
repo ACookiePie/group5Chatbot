@@ -41,6 +41,18 @@ const routes = [
         meta: { requiresAuth: true, title: '库存管理' },
       },
       {
+        path: 'appointments',
+        name: 'appointments',
+        component: () => import('@/views/biz/AppointmentList.vue'),
+        meta: { requiresAuth: true, title: '预约管理' },
+      },
+      {
+        path: 'service-orders',
+        name: 'service-orders',
+        component: () => import('@/views/biz/ServiceOrderList.vue'),
+        meta: { requiresAuth: true, title: '服务单管理' },
+      },
+      {
         path: 'admin/users',
         name: 'admin-users',
         component: () => import('@/views/admin/UserList.vue'),
@@ -79,8 +91,16 @@ const routes = [
     ],
   },
   {
+    path: '/403',
+    name: 'forbidden',
+    component: () => import('@/views/error/Forbidden.vue'),
+    meta: { title: '无权限访问' },
+  },
+  {
     path: '/:pathMatch(.*)*',
-    redirect: '/',
+    name: 'not-found',
+    component: () => import('@/views/error/NotFound.vue'),
+    meta: { title: '页面不存在' },
   },
 ]
 
@@ -110,7 +130,7 @@ router.beforeEach(async (to) => {
     return auth.isAdmin ? { name: 'members' } : { name: 'account' }
   }
   if (to.meta.requiresAdmin && !auth.isAdmin) {
-    return { name: 'account' }
+    return { name: 'forbidden' }
   }
   return true
 })

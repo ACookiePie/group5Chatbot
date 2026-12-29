@@ -83,19 +83,64 @@
 - 转发 IP 仅在请求来自 `TRUSTED_PROXIES` 白名单时采信，默认仅信任 `127.0.0.1`、`::1`。
 
 ### 会话管理（3 号）
-`GET/POST /api/sessions`、`PUT /api/sessions/{id}`、`DELETE /api/sessions/{id}`、`GET /api/sessions/{id}/messages`，字段待补。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/sessions` | 会话列表：`page`、`size`、`keyword`（标题模糊）、`archived`（0 进行中，默认；1 已归档）；置顶优先，其余按更新时间倒序；只返回当前用户未删除的会话 |
+| POST | `/api/sessions` | 新建会话，body `{ title?, model? }`，`title` 缺省「新对话」且不超过 50 字；返回会话 |
+| GET | `/api/sessions/{id}` | 会话详情；不存在或已删除 `40400`，非本人 `40301` |
+| PUT | `/api/sessions/{id}` | 局部更新，body `{ title?, pinned?, archived?, model? }`，未传字段不改；`pinned`、`archived` 取 0/1 |
+| PUT | `/api/sessions/{id}/rename` | 重命名，body `{ title }`，1~50 字 |
+| DELETE | `/api/sessions/{id}` | 逻辑删除（`deleted=1`），消息随会话查询返回 `40400` |
+| GET | `/api/sessions/{id}/messages` | 消息历史分页：`page`、`size`、`includeSuperseded`（默认 false）；按消息 id 倒序返回，前端渲染时再正序展示；默认过滤 `status=superseded` 的旧消息，调试时可传 `includeSuperseded=true` |
+
+`SessionResponse`：`{ id, title, model, pinned, archived, createTime, updateTime }`
+
+`MessageResponse`：`{ id, sessionId, role, content, model, imageUrls: string[], promptTokens, completionTokens, status, errorMsg, references: [{ knowledgeId, name, summary, source }], seq, createTime, updateTime }`
+
+会话与消息归属校验：会话不存在（含已逻辑删除）返回 `40400`；会话存在但属于他人返回 `40301`，不暴露他人资源是否存在。消息接口沿用会话归属校验。
+
+供 2 号调用（非 HTTP，`chat.session.service`）：
+
+- `ChatSessionService.requireOwned(id, userId)`、`requireActiveOwned(id, userId)`（归属 + 未归档）
+- `ChatSessionService.touch(sessionId, model)`（写消息后刷新 `update_time`）
+- `ChatSessionService.autoTitleIfDefault(sessionId, content)`（标题仍为「新对话」时按首句摘要，最多 20 字；`appendUserMessage` 已自动调用）
+- `ChatMessageService.appendUserMessage(sessionId, userId, content, model, imageUrls)`（先校验会话归属且未归档，再锁会话行分配 `seq`）
+- `ChatMessageService.appendAssistantMessage(sessionId, userId, model)`（先落 `status=streaming` 空助手消息，返回 messageId；同样校验归属/归档并串行分配 `seq`）
+- `ChatMessageService.updateAssistantMessage(sessionId, userId, messageId, content, status, errorMsg, promptTokens, completionTokens, references)`（校验会话归属、消息属于该会话且角色为 `assistant`；`status` 取 `success` / `aborted` / `error` / `superseded`）
+- `ChatMessageService.listHistory(sessionId, userId, page, size[, includeSuperseded])`（默认过滤 `superseded`）
+- `ChatMessageService.listRecent(sessionId, limit)`（最近 N 条非 `superseded` 消息，按 id 正序）
+- `ChatMessageService.supersedeFrom(sessionId, afterMessageId)`（校验锚点消息属于该会话后，把该消息之后的记录置 `superseded`）
+- `seq` 并发：追加消息时在当前事务内 `SELECT ... FOR UPDATE` 锁定会话行后再计算 `MAX(seq)+1`，同一会话的消息写入串行化
 
 ### AI 对话（2 号）
 `POST /api/sessions/{id}/chat`、`/regenerate`、`/edit`，SSE 事件见技术文档 6.3，字段待补。
 
 ### 个人中心与设置（4 号）
-`GET/PUT /api/settings`、`GET /api/usage/logs`、`GET /api/usage/summary`，字段待补。
+- GET /api/settings 返回当前用户的 theme（system/light/dark）、active（服务 ID，空串回退平台）、services 数组。PUT /api/settings 提交完整配置，返回脱敏结果。
+- 服务包含 id、name、baseUrl（公网 HTTPS）、enabled、model（默认）、models（平台模型 ID 数组）、options（模型 ID 对应 alias 与 params）。params 支持 temperature、maxTokens、contextWindow、reasoningEffort。key 仅写入，读取时为空串，mask 为脱敏值。保留原地址时空 key 沿用旧密钥，新增或改地址必须提供密钥。
+- GET /api/usage/summary 和 GET /api/usage/logs 支持 start、end（yyyy-MM-dd，含首尾日）、model、type（chat/tool）、status（success/error/aborted）。仅查询本人记录，不含 demo。
+- 汇总返回 calls、sessions、messages、prompt、completion、tokens、successes、errors、aborted、daily（dayKey、prompt、completion、tokens、calls）、byModel（model、tokens、calls）和 modelNames。
+- 日志 page 从 1 开始，每页 20 条，返回 list、total、page、size。行字段为 id、createTime、model、requestType、promptTokens、completionTokens、totalTokens、latencyMs、status。dayKey 为 yyyy-MM-dd，时间按库内本地时间返回，例如 2026-12-29T08:00:00。
 
 ### 中药知识库（4 号）
-`GET /api/knowledge`、`GET /api/knowledge/{id}`、`/api/admin/knowledge/**` 写接口，字段待补。
+GET /api/knowledge 和 GET /api/knowledge/{id} 只返回启用且未删除的条目。管理员在 /api/admin/knowledge 使用 GET 列表、POST 新增，追加 /{id} 后 PUT 更新、DELETE 软删除。
+字段为 name（必填，最多 100 字符）、alias、category、nature、meridian、effects、notes、contraindication、source（必填，最多 255 字符）、tags（分隔符为 | 或逗号，每项最多 50 字符）、status（默认启用）。CSV 在前端预览并逐条 POST，同名已删除条目会恢复。
 
 ### 公告（4 号）
-`GET /api/announcements`、`/api/admin/announcements/**`，字段待补。
+GET /api/announcements 按置顶优先返回有效公告。管理员在 /api/admin/announcements 使用 GET 列表、POST 新增，追加 /{id} 后 PUT 更新、DELETE 软删除。
+title（最多 100 字符）与 content 必填，pinned 默认 false，status 默认 true。startTime、endTime 允许为空，采用本地时间格式 2026-12-29T08:00:00，含开始、不含结束。
+
+### AI 工具（3 号，按技术文档 6.4）
+
+| 工具名 | actionType | 说明 |
+| --- | --- | --- |
+| `queryAppointment` | - | 只读查询预约：`dateStart`、`dateEnd`（`yyyy-MM-dd`，可为空）、`status`、`memberName`；最多 10 条，返回 `{ rows, items, note }` |
+| `proposeCreateAppointment` | `CREATE_APPOINTMENT` | 生成新增预约提案：`memberId?`（优先）或唯一匹配的 `memberName`、`project`、`appointTime`（`yyyy-MM-dd HH:mm:ss`，兼容 ISO `yyyy-MM-ddTHH:mm:ss`，不接受时区）、`remark?`；同名会员不生成提案并返回候选（含脱敏手机号/等级）提示模型追问 `memberId`；写 `pending_action` 并返回 `{ actionId, status: "PROPOSED" }` |
+| `proposeUpdateAppointmentStatus` | `UPDATE_APPOINTMENT_STATUS` | 生成修改预约状态提案：`appointmentId`、`status`（目标状态）；先校验合法流转，非法流转抛 `40901` 不生成提案 |
+| `proposeCreateServiceOrder` | `CREATE_SERVICE_ORDER` | 生成新增服务单提案：`memberId?`（优先）或唯一匹配的 `memberName`、`project`、`serverName`、`startTime?`（为空取当前时间，兼容 ISO 本地时间）、`materialNote?` |
+
+提案 `payload_json` 保存执行所需完整参数（时间统一 `yyyy-MM-dd HH:mm:ss`），`preview_json` 为 `[{ label, value }]` 数组，对应 `action_proposal` 事件的 `fields`。确认接口由 2 号 `AssistantController` 调 `PendingActionService.confirm`，执行器（`ActionHandler`）在 `biz/appointment/handler`。
 
 ### 会员（1 号）
 
@@ -108,15 +153,40 @@
 | POST | `/api/admin/members` | 新建会员，写审计日志 |
 | PUT | `/api/admin/members/{id}` | 更新会员，写审计日志 |
 | DELETE | `/api/admin/members/{id}` | 逻辑删除并释放手机号唯一约束，写审计日志 |
+| GET | `/api/members/options` | 登录用户可读的会员选项：`keyword`（姓名/手机号/标签/备注字面模糊）、`limit`（1-50，默认 20），返回 `[{ id, name, phoneMasked, level }]`；不返回手机号明文与备注 |
 
 - 字段：`name`、`phone`、`gender`、`age`、`level`、`tags[]`、`remark`。
 - `keyword` 按字面匹配姓名、手机号、标签、备注，`%`、`_` 不作为通配符。
 - 分页响应沿用公共 `{ list, total, page, size }`。
 - 删除后同一手机号可重新建档。
 - AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，只读、最多 20 条，手机号脱敏，不返回备注。
+- `/api/members/options` 仅用于业务表单选择会员，属于登录用户可用的只读窄接口；需求 2.3 要求普通店员可查看门店会员数据，因此未放在 `/api/admin/**` 下。
 
 ### 预约与服务单（3 号）
-`/api/appointments/**`、`/api/service-orders/**`，字段待补。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/appointments` | 预约列表：`page`、`size`、`dateStart`、`dateEnd`（`yyyy-MM-dd`，按 `appoint_time` 闭区间）、`status`、`memberId`、`memberName`（会员姓名模糊）；按预约时间倒序 |
+| GET | `/api/appointments/{id}` | 预约详情，不存在 `40400` |
+| POST | `/api/appointments` | 新增预约，body `{ memberId, project, appointTime, remark? }`；会员必须存在（`40400`），`appointTime` 格式 `yyyy-MM-dd HH:mm:ss` 且必须晚于当前时间（`40001`）；创建后 `status=PENDING` |
+| PUT | `/api/appointments/{id}` | 全量修改 `{ memberId, project, appointTime, remark? }`；已完成 / 已取消不可改（`40901`） |
+| PUT | `/api/appointments/{id}/status` | 状态流转，body `{ status }`：`PENDING → CONFIRMED → DONE`，未完成状态均可 `→ CANCELLED`；非法流转 `40901` |
+| DELETE | `/api/appointments/{id}` | 删除预约；仅 `PENDING` / `CANCELLED` 可删，已确认或已完成返回 `40901` |
+| GET | `/api/service-orders` | 服务单列表：`page`、`size`、`dateStart`、`dateEnd`（按 `start_time` 闭区间）、`status`、`memberId`、`memberName`（会员姓名模糊）；按开始时间倒序 |
+| GET | `/api/service-orders/{id}` | 服务单详情，不存在 `40400` |
+| POST | `/api/service-orders` | 新增服务单，body `{ memberId, project, serverName, startTime, materialNote? }`；会员必须存在；创建后 `status=IN_PROGRESS` |
+| PUT | `/api/service-orders/{id}` | 全量修改，字段同上；仅 `IN_PROGRESS` 可改（`40901`） |
+| PUT | `/api/service-orders/{id}/status` | 状态流转，body `{ status }`：`IN_PROGRESS → DONE` 或 `IN_PROGRESS → CANCELLED`；终态不可再流转（`40901`） |
+| DELETE | `/api/service-orders/{id}` | 删除服务单；`IN_PROGRESS` 不可删（`40901`），已完成 / 已取消可删 |
+
+`AppointmentResponse`：`{ id, memberId, memberName, project, appointTime, status, remark, createdBy, createTime, updateTime }`
+
+`ServiceOrderResponse`：`{ id, memberId, memberName, project, serverName, startTime, status, materialNote, createdBy, createTime, updateTime }`
+
+- 预约与服务单为门店共享数据，登录用户均可读写（符合需求 2.3）；`memberName` 通过 1 号 `MemberService` 只读回填，不再直接查询 `member` 表；`memberName` 模糊筛选与 `MemberService` 统一按字面匹配（`%`、`_` 不作为通配符）。
+- `appointTime` / `startTime` 支持 `yyyy-MM-dd HH:mm:ss`，并兼容 ISO 本地时间 `yyyy-MM-ddTHH:mm:ss`（不接受时区后缀）。
+- 状态更新使用条件更新（`UPDATE ... WHERE id = ? AND status = 当前状态`），并发流转冲突时按 `40901` 处理。
+- 前端预约 / 服务单表单通过 `GET /api/members/options` 的会员选择器选择会员，不再手填会员 ID。
 
 ### 库存（5 号）
 

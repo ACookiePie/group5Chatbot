@@ -23,7 +23,7 @@
 | `user_daily_quota` | 6 号 | 每日配额，主键 `(user_id, stat_date)` |
 | `chat_session` | 3 号 | 会话，`pinned`、`archived`、`deleted` |
 | `chat_message` | 3 号 | 消息，`status`：`success`、`aborted`、`error`、`superseded`、`streaming`，`references_json` 存引用 |
-| `usage_log` | 2 号写 / 4 号查 | 用量日志，`status`、`request_type`（chat、tool） |
+| `usage_log` | 2 号写 / 4 号查 | 用量日志，`status`、`request_type`（chat、tool 为实际调用，demo 为演示数据） |
 | `pending_action` | 6 号服务 | 待确认写操作，`status`：`PROPOSED`、`CONFIRMED`、`EXECUTED`、`REJECTED`、`EXPIRED`、`FAILED`，`idempotency_key` 唯一 |
 | `tool_call_log` | 6 号 | 工具调用日志，参数与结果脱敏截断 |
 | `herb_knowledge` | 4 号数据 / 6 号检索 | 知识条目，`name` 唯一，全文索引 `ft_herb(name, alias, effects, notes, contraindication) WITH PARSER ngram` |
@@ -55,3 +55,8 @@
 登录限流查询使用 `login_log` 的 `idx_login_rate(username, ip, result, create_time)` 索引；不重建数据的已有库执行 `chatbot/src/main/resources/db/upgrade/20261229_login_rate_index.sql` 一次。
 
 标准 MySQL 部署执行 `V001__init.sql`；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，也不在启动时重建表。集成测试使用事务回滚，E2E 会写入并清理测试数据，请确认连接的是允许写入的测试/开发库。
+
+### 个人模型与用量
+
+user_setting.ai_services 保存 active 和 services，服务 options 按模型 ID 保存别名与参数。密钥在 JSON 中也使用密文。个人与后台统计只聚合 chat、tool。旧库若曾以 chat 写入演示记录，须由维护者核实来源后单独标记 demo，不按用户或时间猜测。
+知识条目软删除后保留名称唯一约束，再次新增同名条目时事务内恢复原 ID 并替换标签。公告与知识写入通过 AuditLog 记录。
