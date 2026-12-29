@@ -125,6 +125,8 @@
 | POST | `/api/sessions/{id}/regenerate` | `{ model? }` | 重新生成最后一条助手回复：旧助手消息置 `superseded`，复用最后一条未被替换的用户消息重新执行对话流水线；没有可复用用户消息返回 `40001`；若最后一条用户消息尚无助手回复则直接生成新回复 |
 | POST | `/api/sessions/{id}/edit` | `{ messageId, content, model?, imageUrls? }` | `messageId` 必须是当前会话中未被替换的 `role=user` 消息（否则 `40001`/`40400`/`40901`）；`content` 与解析后的图片至少一项非空，`content` 最长 8000 字；更新内容/图片并将该消息之后的消息置 `superseded`，再从该消息重新生成；`model` 省略时同下方解析顺序；`imageUrls` 省略时沿用原消息图片，传 `[]` 清空图片 |
 
+图片上传当前前端一次只支持 1 张，接口层最多接收 4 张并兼容历史消息中的多图（用于后续扩展）。
+
 `model` 解析顺序（三个接口一致）：请求 `model` → 会话 `session.model` → 用户当前启用的个人模型服务的默认模型 → 平台 `default_model` → `.env LLM_MODEL`；`base_url`/`api_key` 优先取当前用户个人服务，其次平台配置，最后 `.env`；最终缺少任一项返回 `50300`。当前用户启用了个人模型服务时，请求模型必须是该服务关联且 `/api/models` 允许的模型，否则返回 `40001`；未启用个人服务、走平台/环境兜底时后端不强制校验 `/api/models` 列表（前端仍以该列表作为可选范围）。
 
 SSE 事件（`event:` + 单行 JSON `data:`）：
