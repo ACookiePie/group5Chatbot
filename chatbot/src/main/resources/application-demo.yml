@@ -1,0 +1,18 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:group5demo;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/demo-migration
+
+app:
+  jwt:
+    secret: group5-demo-jwt-secret-key-please-change-in-production
+    expire-hours: 24
+  crypto:
+    key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  init:
+    admin-password: Admin@12345

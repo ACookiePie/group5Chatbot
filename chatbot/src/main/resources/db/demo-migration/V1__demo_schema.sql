@@ -1,0 +1,112 @@
+CREATE TABLE sys_user (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(50) NOT NULL,
+  password VARCHAR(100) NOT NULL,
+  nickname VARCHAR(50) NOT NULL DEFAULT '',
+  avatar VARCHAR(255) NOT NULL DEFAULT '',
+  phone VARCHAR(20) NOT NULL DEFAULT '',
+  role VARCHAR(20) NOT NULL DEFAULT 'user',
+  status TINYINT NOT NULL DEFAULT 1,
+  pwd_version INT NOT NULL DEFAULT 0,
+  last_login_time DATETIME NULL,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  CONSTRAINT uk_demo_username UNIQUE (username)
+);
+
+CREATE TABLE login_log (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NULL,
+  username VARCHAR(50) NOT NULL,
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  result TINYINT NOT NULL DEFAULT 1,
+  message VARCHAR(255) NOT NULL DEFAULT '',
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE platform_config (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  config_key VARCHAR(100) NOT NULL,
+  config_value TEXT NULL,
+  description VARCHAR(255) NOT NULL DEFAULT '',
+  update_by BIGINT NULL,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_demo_config_key UNIQUE (config_key)
+);
+
+CREATE TABLE member (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(50) NOT NULL,
+  phone VARCHAR(20) NOT NULL,
+  gender VARCHAR(10) NOT NULL DEFAULT '',
+  age INT NULL,
+  level VARCHAR(20) NOT NULL DEFAULT '普通',
+  tags VARCHAR(255) NOT NULL DEFAULT '',
+  remark VARCHAR(500) NOT NULL DEFAULT '',
+  create_by BIGINT NULL,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  CONSTRAINT uk_demo_member_phone UNIQUE (phone)
+);
+
+CREATE TABLE audit_log (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NULL,
+  username VARCHAR(50) NULL,
+  module VARCHAR(50) NOT NULL,
+  action VARCHAR(50) NOT NULL,
+  method VARCHAR(100) NULL,
+  path VARCHAR(255) NULL,
+  params_masked TEXT NULL,
+  ip VARCHAR(64) NULL,
+  success TINYINT NOT NULL DEFAULT 1,
+  error_msg VARCHAR(500) NULL,
+  duration_ms INT NOT NULL DEFAULT 0,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE tool_call_log (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NULL,
+  session_id BIGINT NULL,
+  message_id BIGINT NULL,
+  tool_name VARCHAR(64) NOT NULL,
+  args_masked VARCHAR(1000) NULL,
+  result_summary VARCHAR(1000) NULL,
+  success TINYINT NOT NULL DEFAULT 1,
+  error_msg VARCHAR(500) NULL,
+  duration_ms INT NOT NULL DEFAULT 0,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE pending_action (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  session_id BIGINT NULL,
+  message_id BIGINT NULL,
+  tool_name VARCHAR(64) NOT NULL,
+  action_type VARCHAR(64) NOT NULL,
+  title VARCHAR(100) NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL,
+  preview_json TEXT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'PROPOSED',
+  idempotency_key VARCHAR(64) NOT NULL,
+  expire_at DATETIME NOT NULL,
+  executed_at DATETIME NULL,
+  result_json TEXT NULL,
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uk_demo_pending_idempotency UNIQUE (idempotency_key)
+);
+
+CREATE TABLE rate_request_log (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  dimension VARCHAR(64) NOT NULL,
+  request_time DATETIME(3) NOT NULL
+);
+
+INSERT INTO platform_config (config_key, config_value, description)
+VALUES ('token_epoch', '', '服务启动标识');

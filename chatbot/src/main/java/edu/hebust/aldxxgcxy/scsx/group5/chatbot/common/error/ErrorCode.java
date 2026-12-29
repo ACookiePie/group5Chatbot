@@ -13,6 +13,7 @@ public enum ErrorCode {
     FORBIDDEN(40300, 403, "无权限"),
     ACCESS_DENIED(40301, 403, "越权访问"),
     NOT_FOUND(40400, 404, "资源不存在"),
+    METHOD_NOT_ALLOWED(40500, 405, "请求方法不支持"),
     CONFLICT(40900, 409, "数据已存在"),
     STATE_ERROR(40901, 409, "状态流转非法"),
     RATE_LIMITED(42900, 429, "请求过于频繁，请稍后再试"),

@@ -42,7 +42,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/**", "/api/health", "/uploads/**", "/error").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .anyRequest().authenticated())
+                        .requestMatchers("/api/**").authenticated()
+                        .anyRequest().denyAll())
                 .exceptionHandling(eh -> eh
                         .authenticationEntryPoint((req, res, e) -> write(res, ErrorCode.UNAUTHORIZED))
                         .accessDeniedHandler((req, res, e) -> write(res, ErrorCode.FORBIDDEN)))
