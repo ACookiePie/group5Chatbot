@@ -83,7 +83,33 @@
 - 转发 IP 仅在请求来自 `TRUSTED_PROXIES` 白名单时采信，默认仅信任 `127.0.0.1`、`::1`。
 
 ### 会话管理（3 号）
-`GET/POST /api/sessions`、`PUT /api/sessions/{id}`、`DELETE /api/sessions/{id}`、`GET /api/sessions/{id}/messages`，字段待补。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/sessions` | 会话列表：`page`、`size`、`keyword`（标题模糊）、`archived`（0 进行中，默认；1 已归档）；置顶优先，其余按更新时间倒序；只返回当前用户未删除的会话 |
+| POST | `/api/sessions` | 新建会话，body `{ title?, model? }`，`title` 缺省「新对话」且不超过 50 字；返回会话 |
+| GET | `/api/sessions/{id}` | 会话详情；不存在或已删除 `40400`，非本人 `40301` |
+| PUT | `/api/sessions/{id}` | 局部更新，body `{ title?, pinned?, archived?, model? }`，未传字段不改；`pinned`、`archived` 取 0/1 |
+| PUT | `/api/sessions/{id}/rename` | 重命名，body `{ title }`，1~50 字 |
+| DELETE | `/api/sessions/{id}` | 逻辑删除（`deleted=1`），消息随会话查询返回 `40400` |
+| GET | `/api/sessions/{id}/messages` | 消息历史分页：`page`、`size`；按消息 id 倒序返回，前端渲染时再正序展示 |
+
+`SessionResponse`：`{ id, title, model, pinned, archived, createTime, updateTime }`
+
+`MessageResponse`：`{ id, sessionId, role, content, model, imageUrls: string[], promptTokens, completionTokens, status, errorMsg, references: [{ knowledgeId, name, summary, source }], seq, createTime, updateTime }`
+
+会话与消息归属校验：会话不存在（含已逻辑删除）返回 `40400`；会话存在但属于他人返回 `40301`，不暴露他人资源是否存在。消息接口沿用会话归属校验。
+
+供 2 号调用（非 HTTP，`chat.session.service`）：
+
+- `ChatSessionService.requireOwned(id, userId)`、`requireActiveOwned(id, userId)`（归属 + 未归档）
+- `ChatSessionService.touch(sessionId, model)`（写消息后刷新 `update_time`）
+- `ChatSessionService.autoTitleIfDefault(sessionId, content)`（标题仍为「新对话」时按首句摘要，最多 20 字；`appendUserMessage` 已自动调用）
+- `ChatMessageService.appendUserMessage(sessionId, userId, content, model, imageUrls)`
+- `ChatMessageService.appendAssistantMessage(sessionId, userId, model)`（先落 `status=streaming` 空助手消息，返回 messageId）
+- `ChatMessageService.updateAssistantMessage(messageId, content, status, errorMsg, promptTokens, completionTokens, references)`（`status` 取 `success` / `aborted` / `error`）
+- `ChatMessageService.listRecent(sessionId, limit)`（最近 N 条非 `superseded` 消息，按 id 正序）
+- `ChatMessageService.supersedeFrom(sessionId, afterMessageId)`（编辑重发 / 重新生成时把该消息之后的记录置 `superseded`）
 
 ### AI 对话（2 号）
 `POST /api/sessions/{id}/chat`、`/regenerate`、`/edit`，SSE 事件见技术文档 6.3，字段待补。
@@ -96,6 +122,17 @@
 
 ### 公告（4 号）
 `GET /api/announcements`、`/api/admin/announcements/**`，字段待补。
+
+### AI 工具（3 号，按技术文档 6.4）
+
+| 工具名 | actionType | 说明 |
+| --- | --- | --- |
+| `queryAppointment` | - | 只读查询预约：`dateStart`、`dateEnd`（`yyyy-MM-dd`，可为空）、`status`、`memberName`；最多 10 条，返回 `{ rows, items, note }` |
+| `proposeCreateAppointment` | `CREATE_APPOINTMENT` | 生成新增预约提案：`memberName`（唯一匹配会员）、`project`、`appointTime`（`yyyy-MM-dd HH:mm:ss`）、`remark`；写 `pending_action` 并返回 `{ actionId, status: "PROPOSED" }` |
+| `proposeUpdateAppointmentStatus` | `UPDATE_APPOINTMENT_STATUS` | 生成修改预约状态提案：`appointmentId`、`status`（目标状态）；先校验合法流转，非法流转抛 `40901` 不生成提案 |
+| `proposeCreateServiceOrder` | `CREATE_SERVICE_ORDER` | 生成新增服务单提案：`memberName`、`project`、`serverName`、`startTime?`（为空取当前时间）、`materialNote?` |
+
+提案 `payload_json` 保存执行所需完整参数（时间统一 `yyyy-MM-dd HH:mm:ss`），`preview_json` 为 `[{ label, value }]` 数组，对应 `action_proposal` 事件的 `fields`。确认接口由 2 号 `AssistantController` 调 `PendingActionService.confirm`，执行器（`ActionHandler`）在 `biz/appointment/handler`。
 
 ### 会员（1 号）
 
@@ -116,7 +153,27 @@
 - AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，只读、最多 20 条，手机号脱敏，不返回备注。
 
 ### 预约与服务单（3 号）
-`/api/appointments/**`、`/api/service-orders/**`，字段待补。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/appointments` | 预约列表：`page`、`size`、`dateStart`、`dateEnd`（`yyyy-MM-dd`，按 `appoint_time` 闭区间）、`status`、`memberId`、`memberName`（会员姓名模糊）；按预约时间倒序 |
+| GET | `/api/appointments/{id}` | 预约详情，不存在 `40400` |
+| POST | `/api/appointments` | 新增预约，body `{ memberId, project, appointTime, remark? }`；会员必须存在（`40400`），`appointTime` 格式 `yyyy-MM-dd HH:mm:ss` 且必须晚于当前时间（`40001`）；创建后 `status=PENDING` |
+| PUT | `/api/appointments/{id}` | 全量修改 `{ memberId, project, appointTime, remark? }`；已完成 / 已取消不可改（`40901`） |
+| PUT | `/api/appointments/{id}/status` | 状态流转，body `{ status }`：`PENDING → CONFIRMED → DONE`，未完成状态均可 `→ CANCELLED`；非法流转 `40901` |
+| DELETE | `/api/appointments/{id}` | 删除预约；仅 `PENDING` / `CANCELLED` 可删，已确认或已完成返回 `40901` |
+| GET | `/api/service-orders` | 服务单列表：`page`、`size`、`dateStart`、`dateEnd`（按 `start_time` 闭区间）、`status`、`memberId`、`memberName`（会员姓名模糊）；按开始时间倒序 |
+| GET | `/api/service-orders/{id}` | 服务单详情，不存在 `40400` |
+| POST | `/api/service-orders` | 新增服务单，body `{ memberId, project, serverName, startTime, materialNote? }`；会员必须存在；创建后 `status=IN_PROGRESS` |
+| PUT | `/api/service-orders/{id}` | 全量修改，字段同上；仅 `IN_PROGRESS` 可改（`40901`） |
+| PUT | `/api/service-orders/{id}/status` | 状态流转，body `{ status }`：`IN_PROGRESS → DONE` 或 `IN_PROGRESS → CANCELLED`；终态不可再流转（`40901`） |
+| DELETE | `/api/service-orders/{id}` | 删除服务单；`IN_PROGRESS` 不可删（`40901`），已完成 / 已取消可删 |
+
+`AppointmentResponse`：`{ id, memberId, memberName, project, appointTime, status, remark, createdBy, createTime, updateTime }`
+
+`ServiceOrderResponse`：`{ id, memberId, memberName, project, serverName, startTime, status, materialNote, createdBy, createTime, updateTime }`
+
+预约与服务单为门店共享数据，登录用户均可读写；`memberName` 由会员表回填（只读查询 1 号 `member` 表）。
 
 ### 库存（5 号）
 
