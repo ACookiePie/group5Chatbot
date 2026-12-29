@@ -113,11 +113,11 @@
 | Java | 17 |
 | Web | `spring-boot-starter-webmvc` |
 | ORM | MyBatis-Plus 3.5.19（`mybatis-plus-spring-boot4-starter`、`mybatis-plus-jsqlparser`） |
-| 数据库 | MySQL（`mysql-connector-j`，runtime）；测试/本地 H2（`h2`，test scope） |
+| 数据库 | MySQL（`mysql-connector-j`，runtime） |
 | AI 接入 | Spring AI 2.1.1（`spring-ai-starter-model-openai`，OpenAI 兼容模型） |
 | 认证 | Spring Security + JJWT 0.12.6 |
 | 其他 | Lombok、AspectJ（`aspectjweaver`，审计/限流切面）、Validation、`spring-boot-devtools` |
-| 测试 | `spring-boot-starter-webmvc-test` + H2（`application-test.yml`、`db/demo/schema.sql` / `data.sql`） |
+| 测试 | `spring-boot-starter-webmvc-test` |
 
 ## 仓库结构
 
@@ -167,9 +167,7 @@ group5Chatbot/
         ├── main/resources/
         │   ├── application.yaml
         │   └── db/migration/ # V001__init.sql、reset_data.sql
-        └── test/resources/
-            ├── application-test.yml
-            └── db/demo/{schema.sql,data.sql}
+        └── test/java/        # 集成测试
 ```
 
 > 3 号的 `chat/session/`、`biz/appointment/` 与 4/2 号模块目录（如 4 号 `settings/`、公告/知识库 CRUD，2 号 `chat/dialog/`）待对应 PR 合入后补充。
@@ -188,8 +186,6 @@ mysql -h <host> -P 3306 -u <user> -p < chatbot/src/main/resources/db/migration/V
 
 `V001__init.sql` 会先 `DROP DATABASE herb_store` 再重建表并写入演示数据与内置账号（`admin` / `admin123`、`test` / `test123`、`wang` / `123456`），同时重建数据库测试账号 `herb_test`（需执行者具备 `CREATE USER` 权限）。只重置数据、保留表结构时执行 `reset_data.sql`。
 
-> 测试使用 H2 内存库（`src/test/resources/db/demo/schema.sql` + `data.sql`），无需 MySQL；H2 仅在 test scope，不进入生产 jar。
-
 ### 3. 后端
 
 ```bash
@@ -197,7 +193,7 @@ cd chatbot
 ./mvnw spring-boot:run          # Windows：mvnw.cmd spring-boot:run
 ```
 
-测试：`./mvnw test`（Windows：`mvnw.cmd test`）——自动使用 H2 test profile；当前共 21 个测试（含 `InventoryCoreIntegrationTest`、`InventoryAiIntegrationTest`、`AdminUserIntegrationTest`、`AdminStatsIntegrationTest`、`AdminPlatformConfigIntegrationTest`、`AdminAuditRateLimitIntegrationTest`、`AuthMemberIntegrationTest` 等）。
+测试：`./mvnw test`（Windows：`mvnw.cmd test`）；当前共 21 个测试（含 `InventoryCoreIntegrationTest`、`InventoryAiIntegrationTest`、`AdminUserIntegrationTest`、`AdminStatsIntegrationTest`、`AdminPlatformConfigIntegrationTest`、`AdminAuditRateLimitIntegrationTest`、`AuthMemberIntegrationTest` 等）。
 
 ### 4. 前端
 
