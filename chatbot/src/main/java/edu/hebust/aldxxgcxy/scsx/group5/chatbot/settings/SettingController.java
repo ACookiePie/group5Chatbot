@@ -109,18 +109,21 @@ public class SettingController implements UserModelConfigProvider {
             check(v!=null && v.id()!=null && v.id().matches("[a-zA-Z0-9_-]{1,64}") && ids.add(v.id())
                 && v.name()!=null && !v.name().isBlank() && v.name().length()<=80,"服务名称或编号无效");
             var previous = old.get(v.id());
+            List<String> incomingModels = v.models() == null ? List.of() : v.models();
+            Map<String,Option> incomingOptions = v.options() == null ? Map.of() : v.options();
+            List<String> previousModels = previous == null || previous.models() == null ? List.of() : previous.models();
             // Keep a dormant service and its encrypted key when all its models disappear.
             // Only the stored configuration can be retained, never a client-supplied model.
-            if (previous != null && !v.enabled() && v.models().isEmpty()
-                    && Collections.disjoint(previous.models(), available)
+            if (previous != null && !v.enabled() && incomingModels.isEmpty()
+                    && Collections.disjoint(previousModels, available)
                     && Objects.equals(previous.baseUrl(), v.baseUrl())
                     && Objects.toString(v.key(),"").isBlank()) {
-                saved.add(new ServiceConfig(previous.id(),previous.name(),previous.baseUrl(),false,
-                    previous.key(),previous.mask(),previous.model(),previous.params(),previous.models(),previous.options()));
+                saved.add(new ServiceConfig(previous.id(),v.name(),previous.baseUrl(),false,
+                    previous.key(),previous.mask(),previous.model(),previous.params(),previousModels,previous.options()));
                 continue;
             }
-            check(v.model()!=null && v.models().contains(v.model()) && available.containsAll(v.models())
-                && new HashSet<>(v.models()).size()==v.models().size(),"请选择平台已启用的关联模型和默认模型");
+            check(v.model()!=null && incomingModels.contains(v.model()) && available.containsAll(incomingModels)
+                && new HashSet<>(incomingModels).size()==incomingModels.size(),"请选择平台已启用的关联模型和默认模型");
             boolean unchangedBaseUrl = previous != null && Objects.equals(previous.baseUrl(), v.baseUrl());
             try {
                 URI uri = URI.create(v.baseUrl());
@@ -130,12 +133,12 @@ public class SettingController implements UserModelConfigProvider {
             } catch (IllegalArgumentException | java.net.UnknownHostException | NullPointerException ex) {
                 throw new BizException(ErrorCode.BAD_REQUEST,"服务地址无效");
             }
-            check(v.models().containsAll(v.options().keySet()),"存在未关联的模型参数");
-            for (Option opt : v.options().values()) {
+            check(incomingModels.containsAll(incomingOptions.keySet()),"存在未关联的模型参数");
+            for (Option opt : incomingOptions.values()) {
                 check(opt!=null && (opt.alias()==null || opt.alias().length()<=64),"模型别名最多64个字符");
                 validateParams(opt.params());
             }
-            Option selected = v.options().get(v.model());
+            Option selected = incomingOptions.get(v.model());
             ModelParams p = selected==null ? null : selected.params();
             String key = Objects.toString(v.key(),"").trim();
             String mask;
@@ -148,7 +151,7 @@ public class SettingController implements UserModelConfigProvider {
                 mask = "****" + (key.length()>8 ? key.substring(key.length()-4) : "");
                 key = aes.encrypt(key);
             }
-            var item = new ServiceConfig(v.id(),v.name(),v.baseUrl(),v.enabled(),key,mask,v.model(),p,v.models(),v.options());
+            var item = new ServiceConfig(v.id(),v.name(),v.baseUrl(),v.enabled(),key,mask,v.model(),p,incomingModels,incomingOptions);
             saved.add(item);
             if (v.enabled() && v.id().equals(input.active())) active = item;
         }
