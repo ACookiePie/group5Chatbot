@@ -12,17 +12,25 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.content.Media;
 import org.springframework.stereotype.Service;
 
-/** 数据库是对话唯一真源：每轮显式组装最近 20 条且估算不超过 6000 token 的历史消息。 */
+/** 数据库是对话唯一真源：每轮显式组装最近 20 条且估算不超过上限 token 的历史消息。 */
 @Service
 @RequiredArgsConstructor
 public class ChatContextBuilder {
 
     private static final int MAX_HISTORY = 20;
-    private static final int MAX_TOKENS = 6000;
+    private static final int DEFAULT_TOKEN_LIMIT = 6000;
     private final ChatMessageService messageService;
     private final ChatImageService imageService;
 
     public List<Message> build(Long sessionId, Long userId) {
+        return build(sessionId, userId, null);
+    }
+
+    /**
+     * @param contextWindow 模型配置的上下文窗口上限；为空或非正数时回退到默认 6000 token 估算上限
+     */
+    public List<Message> build(Long sessionId, Long userId, Integer contextWindow) {
+        int tokenLimit = contextWindow != null && contextWindow > 0 ? contextWindow : DEFAULT_TOKEN_LIMIT;
         List<ChatMessage> recent = messageService.listRecent(sessionId, MAX_HISTORY);
         List<ChatMessage> kept = new ArrayList<>();
         int tokens = 0;
@@ -32,7 +40,7 @@ public class ChatContextBuilder {
                 continue;
             }
             int estimate = estimate(message);
-            if (!kept.isEmpty() && tokens + estimate > MAX_TOKENS) {
+            if (!kept.isEmpty() && tokens + estimate > tokenLimit) {
                 break;
             }
             kept.add(message);
@@ -72,7 +80,7 @@ public class ChatContextBuilder {
         }
         return "assistant".equals(message.getRole())
                 && message.getContent() != null && !message.getContent().isBlank()
-                && !"streaming".equals(message.getStatus());
+                && "success".equals(message.getStatus());
     }
 
     private int estimate(ChatMessage message) {

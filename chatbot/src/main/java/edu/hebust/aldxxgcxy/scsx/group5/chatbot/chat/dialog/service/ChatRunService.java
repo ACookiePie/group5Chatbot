@@ -15,7 +15,10 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.knowledge.search.KnowledgeHit;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.knowledge.search.KnowledgeSearchService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.ModelConfig;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.ModelConfigService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.ModelInfo;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.PromptConstants;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.entity.UserEntity;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.mapper.UserMapper;
 import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -45,6 +49,9 @@ public class ChatRunService {
 
     private static final double MIN_KNOWLEDGE_SCORE = 0.15;
     private static final int MAX_CONTENT_LENGTH = 8000;
+    /** 这些工具只应对管理员开放；工具自身仍会再做权限校验。 */
+    private static final Set<String> ADMIN_ONLY_TOOLS = Set.of("queryMembers", "proposeCreateMember",
+            "proposeUpdateMemberRemark");
 
     private final ChatSessionService sessionService;
     private final ChatMessageService messageService;
@@ -56,6 +63,7 @@ public class ChatRunService {
     private final PendingActionService pendingActionService;
     private final ChatUsageLogger usageLogger;
     private final ChatImageService imageService;
+    private final UserMapper userMapper;
 
     public ChatStartPlan prepareChat(Long userId, Long sessionId, ChatRequest request) {
         ChatSession session = sessionService.requireActiveOwned(sessionId, userId);
@@ -256,6 +264,30 @@ public class ChatRunService {
         return value == null ? "" : value;
     }
 
+    private Integer contextWindow(ModelConfig config) {
+        return config == null || config.params() == null ? null : config.params().contextWindow();
+    }
+
+    /** 模型列表中的 tools 标记决定是否传入工具；未收录的模型按不支持工具处理，避免供应商报错。 */
+    private boolean supportsTools(String modelName) {
+        List<ModelInfo> models = modelConfigService.listModels();
+        if (models == null) {
+            return false;
+        }
+        return models.stream()
+                .filter(Objects::nonNull)
+                .filter(info -> modelName.equals(info.name()))
+                .findFirst()
+                .map(ModelInfo::tools)
+                .orElse(false);
+    }
+
+    private boolean isAdmin(Long userId) {
+        UserEntity user = userId == null ? null : userMapper.selectById(userId);
+        return user != null && "admin".equalsIgnoreCase(user.getRole())
+                && user.getStatus() != null && user.getStatus() == 1;
+    }
+
     private List<ToolCallback> wrapTools(ChatEventSink sink) {
         List<ToolCallback> wrapped = new ArrayList<>();
         ToolCallback[] callbacks = toolRegistry.getToolCallbacks();
@@ -338,7 +370,7 @@ public class ChatRunService {
                 boolean inputBlocked = ChatCompliance.isInputBlocked(plan.content());
                 List<Message> history = List.of();
                 if (!inputBlocked) {
-                    history = contextBuilder.build(plan.sessionId(), plan.userId());
+                    history = contextBuilder.build(plan.sessionId(), plan.userId(), contextWindow(plan.config()));
                     hits = searchKnowledge(plan.content());
                     if (finished.get()) {
                         return;
@@ -370,7 +402,15 @@ public class ChatRunService {
                     return;
                 }
 
-                List<ToolCallback> tools = wrapTools(sink);
+                List<ToolCallback> tools = List.of();
+                if (supportsTools(plan.model())) {
+                    tools = wrapTools(sink);
+                    if (!isAdmin(plan.userId())) {
+                        tools = tools.stream()
+                                .filter(tool -> !ADMIN_ONLY_TOOLS.contains(tool.getToolDefinition().name()))
+                                .toList();
+                    }
+                }
                 Map<String, Object> toolContext = new HashMap<>();
                 toolContext.put(ToolRegistry.CTX_USER_ID, plan.userId());
                 toolContext.put(ToolRegistry.CTX_SESSION_ID, plan.sessionId());

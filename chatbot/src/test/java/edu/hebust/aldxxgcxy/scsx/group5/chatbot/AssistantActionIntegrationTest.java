@@ -27,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -48,6 +49,8 @@ class AssistantActionIntegrationTest {
     private MemberMapper memberMapper;
     @Autowired
     private AppointmentService appointmentService;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private record TestUser(long id, String token) {
     }
@@ -101,6 +104,16 @@ class AssistantActionIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(ErrorCode.ACTION_NOT_FOUND.getCode()));
+
+        long expiredId = propose(owner, member, future, "过期取消测试", 9103L);
+        jdbcTemplate.update("UPDATE pending_action SET expire_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?",
+                expiredId);
+        mockMvc.perform(post("/api/assistant/actions/" + expiredId + "/reject")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(ErrorCode.ACTION_NOT_FOUND.getCode()));
+        assertEquals("EXPIRED", jdbcTemplate.queryForObject(
+                "SELECT status FROM pending_action WHERE id = ?", String.class, expiredId));
     }
 
     private long propose(TestUser user, MemberEntity member, String future, String project, long messageId) {

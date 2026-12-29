@@ -12,13 +12,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.ToolRegistry;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.ChatRequest;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service.ChatEventSink;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service.ChatGatewayChunk;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service.ChatGatewayRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service.ChatModelGateway;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service.ChatRunService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service.ChatStartPlan;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.PromptConstants;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.upload.FileStorageService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.upload.UploadFile;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,13 +38,16 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -44,6 +58,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -65,9 +80,16 @@ class ChatDialogIntegrationTest {
     private StubChatModelGateway gateway;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private ChatRunService chatRunService;
+    @Autowired
+    private FileStorageService fileStorageService;
+    @Value("${app.upload.dir:./uploads}")
+    private String uploadDir;
 
     private final List<Long> userIds = new ArrayList<>();
     private final List<Long> herbIds = new ArrayList<>();
+    private final List<Long> memberIds = new ArrayList<>();
 
     @TestConfiguration
     static class StubConfig {
@@ -80,21 +102,27 @@ class ChatDialogIntegrationTest {
 
     static class StubChatModelGateway implements ChatModelGateway {
         private final List<ChatGatewayRequest> requests = new CopyOnWriteArrayList<>();
-        private final AtomicReference<Supplier<Flux<ChatGatewayChunk>>> responder = new AtomicReference<>();
+        private final AtomicReference<Function<ChatGatewayRequest, Flux<ChatGatewayChunk>>> responder =
+                new AtomicReference<>();
 
         @Override
         public Flux<ChatGatewayChunk> stream(ChatGatewayRequest request) {
             requests.add(request);
-            Supplier<Flux<ChatGatewayChunk>> supplier = responder.get();
-            return supplier == null ? Flux.error(new IllegalStateException("未设置模型响应")) : supplier.get();
+            Function<ChatGatewayRequest, Flux<ChatGatewayChunk>> responderFn = responder.get();
+            return responderFn == null
+                    ? Flux.error(new IllegalStateException("未设置模型响应")) : responderFn.apply(request);
         }
 
         void respond(ChatGatewayChunk... chunks) {
-            responder.set(() -> Flux.just(chunks));
+            responder.set(request -> Flux.just(chunks));
         }
 
         void respondError(Throwable error) {
-            responder.set(() -> Flux.error(error));
+            responder.set(request -> Flux.error(error));
+        }
+
+        void respondWith(Function<ChatGatewayRequest, Flux<ChatGatewayChunk>> fn) {
+            responder.set(fn);
         }
 
         void reset() {
@@ -104,6 +132,53 @@ class ChatDialogIntegrationTest {
 
         List<ChatGatewayRequest> requests() {
             return requests;
+        }
+    }
+
+
+    static class TestSink implements ChatEventSink {
+        final List<Map<String, Object>> events = new ArrayList<>();
+        private volatile boolean closed;
+        private volatile Runnable listener;
+
+        @Override
+        public synchronized void send(String event, Object data) {
+            if (closed) {
+                return;
+            }
+            Map<String, Object> frame = new LinkedHashMap<>();
+            frame.put("event", event);
+            frame.put("data", data);
+            events.add(frame);
+        }
+
+        @Override
+        public void complete() {
+            closed = true;
+        }
+
+        @Override
+        public boolean isClosed() {
+            return closed;
+        }
+
+        @Override
+        public void setDisconnectListener(Runnable listener) {
+            this.listener = listener;
+            if (closed && listener != null) {
+                listener.run();
+            }
+        }
+
+        void disconnect() {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            Runnable current = listener;
+            if (current != null) {
+                current.run();
+            }
         }
     }
 
@@ -131,8 +206,12 @@ class ChatDialogIntegrationTest {
         for (Long herbId : herbIds) {
             jdbcTemplate.update("DELETE FROM herb_knowledge WHERE id = ?", herbId);
         }
+        for (Long memberId : memberIds) {
+            jdbcTemplate.update("DELETE FROM member WHERE id = ?", memberId);
+        }
         userIds.clear();
         herbIds.clear();
+        memberIds.clear();
     }
 
     @Test
@@ -339,6 +418,133 @@ class ChatDialogIntegrationTest {
     }
 
     @Test
+    void toolsAreFilteredByModelCapabilityAndRole() throws Exception {
+        TestUser user = register("chat_tools");
+        long sessionId = createSession(user.token());
+        gateway.respond(new ChatGatewayChunk("普通回答。", 2, 2));
+        chat(user, sessionId, Map.of("content", "你好", "model", "qwen-plus"));
+        List<String> normalTools = toolNames(gateway.requests().get(0).toolCallbacks());
+        assertFalse(normalTools.contains("queryMembers"));
+        assertFalse(normalTools.contains("proposeCreateMember"));
+        assertFalse(normalTools.contains("proposeUpdateMemberRemark"));
+        assertTrue(normalTools.contains("queryHerbKnowledge"));
+
+        jdbcTemplate.update("UPDATE sys_user SET role = 'admin' WHERE id = ?", user.id());
+        gateway.respond(new ChatGatewayChunk("管理员回答。", 2, 2));
+        chat(user, sessionId, Map.of("content", "你好", "model", "qwen-plus"));
+        List<String> adminTools = toolNames(gateway.requests().get(1).toolCallbacks());
+        assertTrue(adminTools.contains("queryMembers"));
+
+        String originalModels = jdbcTemplate.queryForObject(
+                "SELECT config_value FROM platform_config WHERE config_key = 'models'", String.class);
+        String noToolsModels = "[{\"name\":\"qwen-plus\",\"label\":\"通义千问 Plus\",\"vision\":false,\"tools\":true},"
+                + "{\"name\":\"tools-off-model\",\"label\":\"无工具模型\",\"vision\":false,\"tools\":false}]";
+        try {
+            jdbcTemplate.update("UPDATE platform_config SET config_value = ? WHERE config_key = 'models'",
+                    noToolsModels);
+            gateway.respond(new ChatGatewayChunk("无工具回答。", 2, 2));
+            chat(user, sessionId, Map.of("content", "你好", "model", "tools-off-model"));
+            assertTrue(gateway.requests().get(2).toolCallbacks().isEmpty());
+        } finally {
+            jdbcTemplate.update("UPDATE platform_config SET config_value = ? WHERE config_key = 'models'",
+                    originalModels);
+        }
+    }
+
+    @Test
+    void clientDisconnectAbortsStreamAndRecordsUsage() throws Exception {
+        TestUser user = register("chat_abort");
+        long sessionId = createSession(user.token());
+        gateway.respondWith(request -> Flux.just(new ChatGatewayChunk("部分内容", 4, 2)).concatWith(Flux.never()));
+        ChatRequest request = new ChatRequest();
+        request.setContent("今天天气怎么样");
+        request.setModel("qwen-plus");
+        ChatStartPlan plan = chatRunService.prepareChat(user.id(), sessionId, request);
+        TestSink sink = new TestSink();
+        chatRunService.start(plan, sink);
+
+        Long assistantId = jdbcTemplate.queryForObject(
+                "SELECT id FROM chat_message WHERE session_id = ? AND role = 'assistant'", Long.class, sessionId);
+        assertEquals("streaming", jdbcTemplate.queryForObject(
+                "SELECT status FROM chat_message WHERE id = ?", String.class, assistantId));
+        assertTrue(sink.events.stream().anyMatch(item -> "delta".equals(item.get("event"))));
+
+        sink.disconnect();
+        assertEquals("aborted", jdbcTemplate.queryForObject(
+                "SELECT status FROM chat_message WHERE id = ?", String.class, assistantId));
+        String content = jdbcTemplate.queryForObject(
+                "SELECT content FROM chat_message WHERE id = ?", String.class, assistantId);
+        assertTrue(content.startsWith("部分内容"));
+        assertTrue(content.endsWith(PromptConstants.DISCLAIMER));
+        Map<String, Object> usage = jdbcTemplate.queryForMap(
+                "SELECT * FROM usage_log WHERE user_id = ?", user.id());
+        assertEquals("aborted", usage.get("status"));
+        assertTrue(sink.isClosed());
+        assertFalse(sink.events.stream().anyMatch(item -> "done".equals(item.get("event"))));
+    }
+
+    @Test
+    void toolProposalFlowsThroughPipelineToSseEvents() throws Exception {
+        String phone = "139" + String.format("%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
+        jdbcTemplate.update("INSERT INTO member (name, phone, gender, age, level, tags, remark, create_by, "
+                        + "create_time, update_time, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), 0)",
+                "工具链会员", phone, "男", 30, "普通", "", "", 1L);
+        Long memberId = jdbcTemplate.queryForObject("SELECT id FROM member WHERE phone = ?", Long.class, phone);
+        memberIds.add(memberId);
+        String future = LocalDateTime.now().plusDays(2).withNano(0)
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        gateway.respondWith(request -> {
+            ToolCallback callback = request.toolCallbacks().stream()
+                    .filter(item -> "proposeCreateAppointment".equals(item.getToolDefinition().name()))
+                    .findFirst().orElseThrow();
+            String args = JsonUtil.toJson(Map.of("memberId", memberId, "project", "工具链测试",
+                    "appointTime", future));
+            callback.call(args, new ToolContext(request.toolContext()));
+            return Flux.just(new ChatGatewayChunk("已生成预约提案，请确认。", 12, 6));
+        });
+        TestUser user = register("chat_toolchain");
+        long sessionId = createSession(user.token());
+
+        SseResult sse = chat(user, sessionId, Map.of("content", "帮我预约", "model", "qwen-plus"));
+        List<Map<String, Object>> toolEvents = sse.events().stream()
+                .filter(item -> "tool_call".equals(item.get("event"))).toList();
+        assertEquals(2, toolEvents.size());
+        assertEquals("proposeCreateAppointment", toolEvents.get(0).get("name"));
+        assertEquals("start", toolEvents.get(0).get("status"));
+        assertEquals("done", toolEvents.get(1).get("status"));
+        assertEquals("已生成待确认提案", toolEvents.get(1).get("summary"));
+        Map<String, Object> proposal = event(sse, "action_proposal");
+        assertEquals("CREATE_APPOINTMENT", proposal.get("actionType"));
+        assertEquals("新增预约", proposal.get("title"));
+        assertTrue(((List<?>) proposal.get("fields")).size() >= 3);
+        Long actionId = ((Number) proposal.get("actionId")).longValue();
+        assertEquals("CREATE_APPOINTMENT", jdbcTemplate.queryForObject(
+                "SELECT action_type FROM pending_action WHERE id = ?", String.class, actionId));
+        assertEquals(false, event(sse, "done").get("refused"));
+    }
+
+    @Test
+    void visionModelReceivesUploadedImageAsMedia() throws Exception {
+        TestUser user = register("chat_vision");
+        long sessionId = createSession(user.token());
+        UploadFile upload = fileStorageService.storeImage(new MockMultipartFile(
+                "file", "chat-test.png", "image/png", new byte[] {1, 2, 3, 4}), user.id());
+        try {
+            gateway.respond(new ChatGatewayChunk("图片里是一株黄芪。", 10, 5));
+            SseResult sse = chat(user, sessionId, Map.of("content", "看看这张图",
+                    "model", "qwen-vl-plus", "imageUrls", List.of(upload.getUrl())));
+            assertEquals("success", event(sse, "done").get("status"));
+            ChatGatewayRequest request = gateway.requests().get(0);
+            UserMessage userMessage = (UserMessage) request.messages().get(request.messages().size() - 1);
+            assertFalse(userMessage.getMedia().isEmpty());
+        } finally {
+            jdbcTemplate.update("DELETE FROM upload_file WHERE id = ?", upload.getId());
+            Path target = Paths.get(uploadDir).toAbsolutePath().normalize().resolve(upload.getStoredPath());
+            Files.deleteIfExists(target);
+        }
+    }
+
+    @Test
     void ownershipArchiveEmptyContentAndVisionAreCheckedBeforeStreaming() throws Exception {
         TestUser owner = register("chat_owner");
         TestUser other = register("chat_other");
@@ -384,6 +590,10 @@ class ChatDialogIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(ErrorCode.STATE_ERROR.getCode()));
         assertTrue(gateway.requests().isEmpty());
+    }
+
+    private static List<String> toolNames(List<ToolCallback> callbacks) {
+        return callbacks.stream().map(callback -> callback.getToolDefinition().name()).toList();
     }
 
     private TestUser register(String prefix) throws Exception {
