@@ -3,6 +3,7 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingActionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.ToolRegistry;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.ChatRequest;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.EditRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.RegenerateRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.entity.ChatMessage;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.entity.ChatSession;
@@ -100,6 +101,44 @@ public class ChatRunService {
         imageService.load(userId, imageUrls, true);
         return new ChatStartPlan(userId, sessionId, config.model(), config, content, imageUrls,
                 ChatStartPlan.Mode.REGENERATE, lastUser.getId());
+    }
+
+
+    public ChatStartPlan prepareEdit(Long userId, Long sessionId, EditRequest request) {
+        ChatSession session = sessionService.requireActiveOwned(sessionId, userId);
+        if (request == null || request.getMessageId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "messageId 不能为空");
+        }
+        ChatMessage target = null;
+        List<ChatMessage> recent = messageService.listRecent(sessionId, 200);
+        for (int i = recent.size() - 1; i >= 0; i--) {
+            if (request.getMessageId().equals(recent.get(i).getId())) {
+                target = recent.get(i);
+                break;
+            }
+        }
+        if (target == null || !userId.equals(target.getUserId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "消息不存在或已超出可编辑范围");
+        }
+        if (!"user".equals(target.getRole())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "只能编辑用户消息");
+        }
+        String content = request.getContent() == null ? "" : request.getContent();
+        List<String> imageUrls = request.getImageUrls() == null
+                ? imageService.normalizeUrls(imageService.parseStoredUrls(target.getImageUrls()))
+                : imageService.normalizeUrls(request.getImageUrls());
+        if (content.isBlank() && imageUrls.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "消息内容和图片不能同时为空");
+        }
+        if (content.length() > MAX_CONTENT_LENGTH) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "消息内容不能超过 " + MAX_CONTENT_LENGTH + " 字");
+        }
+        ModelConfig config = modelConfigService.resolve(userId,
+                effectiveRequestedModel(request.getModel(), session.getModel()));
+        requireVision(config.model(), imageUrls);
+        imageService.load(userId, imageUrls, true);
+        return new ChatStartPlan(userId, sessionId, config.model(), config, content, imageUrls,
+                ChatStartPlan.Mode.EDIT, target.getId());
     }
 
     /** 由 SSE 服务在线程池线程调用；方法内部订阅模型流并立即返回。 */
@@ -279,6 +318,14 @@ public class ChatRunService {
                     if (plan.anchorMessageId() == null) {
                         throw new BizException(ErrorCode.BAD_REQUEST, "缺少要重新生成的用户消息");
                     }
+                    messageService.supersedeFrom(plan.sessionId(), plan.anchorMessageId());
+                    this.userMessageId = plan.anchorMessageId();
+                } else if (plan.mode() == ChatStartPlan.Mode.EDIT) {
+                    if (plan.anchorMessageId() == null) {
+                        throw new BizException(ErrorCode.BAD_REQUEST, "缺少要编辑的用户消息");
+                    }
+                    messageService.updateUserMessage(plan.sessionId(), plan.userId(), plan.anchorMessageId(),
+                            plan.content(), plan.model(), plan.imageUrls());
                     messageService.supersedeFrom(plan.sessionId(), plan.anchorMessageId());
                     this.userMessageId = plan.anchorMessageId();
                 } else {
