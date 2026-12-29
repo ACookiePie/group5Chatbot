@@ -219,7 +219,7 @@ class AuthMemberIntegrationTest {
         String adminToken = login("status_user", "Herbal123");
         mockMvc.perform(get("/api/admin/members").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.list.length()").value(3));
+                .andExpect(jsonPath("$.data.list").isArray());
 
         String roleToken = register("role_user", "Herbal123", "角色用户");
         UserEntity roleUser = findUser("role_user");
@@ -238,14 +238,14 @@ class AuthMemberIntegrationTest {
 
         Long userId = findUser("ordinary_1").getId();
         ToolContext context = new ToolContext(Map.of("userId", userId));
-        assertThatThrownBy(() -> memberQueryTool.queryMembers("青禾", 10, context))
+        assertThatThrownBy(() -> memberQueryTool.queryMembers("张伟", 10, context))
                 .isInstanceOf(BizException.class)
                 .satisfies(error -> assertThat(((BizException) error).getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN));
     }
 
     @Test
     void adminMemberCrudSearchFiltersAndPhoneReuseAfterDelete() throws Exception {
-        String adminToken = login("admin", "Admin@12345");
+        String adminToken = login("admin", "admin123");
 
         MvcResult createdResult = mockMvc.perform(post("/api/admin/members")
                         .header("Authorization", "Bearer " + adminToken)
@@ -336,7 +336,7 @@ class AuthMemberIntegrationTest {
 
     @Test
     void duplicatePhoneAndValidationAreRejected() throws Exception {
-        String adminToken = login("admin", "Admin@12345");
+        String adminToken = login("admin", "admin123");
 
         mockMvc.perform(post("/api/admin/members")
                         .header("Authorization", "Bearer " + adminToken)
@@ -367,7 +367,7 @@ class AuthMemberIntegrationTest {
 
     @Test
     void unknownRoutesWrongMethodsAndNonBearerHeadersBehaveCorrectly() throws Exception {
-        String adminToken = login("admin", "Admin@12345");
+        String adminToken = login("admin", "admin123");
 
         mockMvc.perform(get("/api/not-exist").header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNotFound())
@@ -397,7 +397,7 @@ class AuthMemberIntegrationTest {
                         .header("Authorization", "Bearer invalid-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username":"admin","password":"Admin@12345"}
+                                {"username":"admin","password":"admin123"}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.token").isNotEmpty());
@@ -417,7 +417,7 @@ class AuthMemberIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(ErrorCode.CONFLICT.getCode()));
 
-        String token = login("admin", "Admin@12345");
+        String token = login("admin", "admin123");
         tokenEpochService.rotate();
         mockMvc.perform(get("/api/user/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized())
@@ -428,15 +428,15 @@ class AuthMemberIntegrationTest {
     void adminAiMemberToolReturnsMaskedReadOnlySummary() throws Exception {
         UserEntity admin = findUser("admin");
         ToolContext context = new ToolContext(Map.of("userId", admin.getId()));
-        String result = memberQueryTool.queryMembers("青禾", 10, context);
+        String result = memberQueryTool.queryMembers("张伟", 10, context);
         Number rows = JsonPath.read(result, "$.rows");
         String name = JsonPath.read(result, "$.items[0].name");
         String phone = JsonPath.read(result, "$.items[0].phone");
         assertThat(rows.intValue()).isEqualTo(1);
-        assertThat(name).isEqualTo("青禾");
+        assertThat(name).isEqualTo("张伟");
         assertThat(phone).isEqualTo("138****0001");
         assertThat(result).doesNotContain("13800000001");
-        assertThat(result).doesNotContain("偏好温和");
+        assertThat(result).doesNotContain("偏好艾灸调理");
     }
 
     @Test

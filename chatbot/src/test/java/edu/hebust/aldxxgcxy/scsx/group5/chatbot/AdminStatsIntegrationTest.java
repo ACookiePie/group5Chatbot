@@ -35,7 +35,16 @@ class AdminStatsIntegrationTest {
 
     @Test
     void adminStatsOverviewAndTrend() throws Exception {
-        String adminToken = login("admin", "Admin@12345");
+        String adminToken = login("admin", "admin123");
+        Map<String, Object> beforeStats = data(mockMvc.perform(get("/api/admin/stats/overview")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn());
+        List<Map<String, Object>> beforePoints = castList(
+                parseMap(mockMvc.perform(get("/api/admin/stats/trend").param("days", "3")
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).get("data"));
         register("stats_user", "Password123", "统计用户");
 
         jdbcTemplate.update("INSERT INTO chat_session (user_id, title, model) VALUES (2, '统计会话', 'qwen-plus')");
@@ -52,12 +61,18 @@ class AdminStatsIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         Map<String, Object> stats = data(overview);
-        assertEquals(2, ((Number) stats.get("userCount")).intValue());
-        assertEquals(1, ((Number) stats.get("sessionCount")).intValue());
-        assertEquals(1, ((Number) stats.get("messageCount")).intValue());
-        assertEquals(40, ((Number) stats.get("totalTokens")).intValue());
-        assertEquals(3, ((Number) stats.get("memberCount")).intValue());
-        assertEquals(1, ((Number) stats.get("lowInventoryCount")).intValue());
+        assertEquals(((Number) beforeStats.get("userCount")).intValue() + 1,
+                ((Number) stats.get("userCount")).intValue());
+        assertEquals(((Number) beforeStats.get("sessionCount")).intValue() + 1,
+                ((Number) stats.get("sessionCount")).intValue());
+        assertEquals(((Number) beforeStats.get("messageCount")).intValue() + 1,
+                ((Number) stats.get("messageCount")).intValue());
+        assertEquals(((Number) beforeStats.get("totalTokens")).intValue() + 40,
+                ((Number) stats.get("totalTokens")).intValue());
+        assertEquals(((Number) beforeStats.get("memberCount")).intValue(),
+                ((Number) stats.get("memberCount")).intValue());
+        assertEquals(((Number) beforeStats.get("lowInventoryCount")).intValue() + 1,
+                ((Number) stats.get("lowInventoryCount")).intValue());
 
         MvcResult trend = mockMvc.perform(get("/api/admin/stats/trend").param("days", "3")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
@@ -66,9 +81,12 @@ class AdminStatsIntegrationTest {
         List<Map<String, Object>> points = castList(
                 parseMap(trend.getResponse().getContentAsString(StandardCharsets.UTF_8)).get("data"));
         assertEquals(3, points.size());
-        assertEquals(30, ((Number) points.get(2).get("totalTokens")).intValue());
-        assertEquals(1, ((Number) points.get(2).get("requestCount")).intValue());
-        assertEquals(10, ((Number) points.get(1).get("totalTokens")).intValue());
+        assertEquals(((Number) beforePoints.get(2).get("totalTokens")).intValue() + 30,
+                ((Number) points.get(2).get("totalTokens")).intValue());
+        assertEquals(((Number) beforePoints.get(2).get("requestCount")).intValue() + 1,
+                ((Number) points.get(2).get("requestCount")).intValue());
+        assertEquals(((Number) beforePoints.get(1).get("totalTokens")).intValue() + 10,
+                ((Number) points.get(1).get("totalTokens")).intValue());
 
         mockMvc.perform(get("/api/admin/stats/trend").param("days", "31")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
