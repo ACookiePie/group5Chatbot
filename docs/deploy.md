@@ -9,10 +9,10 @@
 ## 2. 数据库初始化
 
 ```bash
-mysql -h <host> -P 3306 -u <user> -p -e "CREATE DATABASE IF NOT EXISTS herb_store DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
-mysql -h <host> -P 3306 -u <user> -p herb_store < chatbot/src/main/resources/db/migration/V001__init_schema.sql
-mysql -h <host> -P 3306 -u <user> -p herb_store < chatbot/src/main/resources/db/migration/V002__seed_data.sql
+mysql -h <host> -P 3306 -u <user> -p < chatbot/src/main/resources/db/migration/V001__init.sql
 ```
+
+`V001__init.sql` 自带删库重建：先 `DROP DATABASE herb_store` 再建库建表，并写入 23 张表的演示数据与初始账号，每次执行都是全新状态。内置账号：`admin` / `admin123`（管理员），`test` / `test123`（测试人员），`wang` / `123456`（店员）。
 
 云端实例安全组放行部署机与各成员出口 IP。`ngram_token_size` 保持默认 2。
 

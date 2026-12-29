@@ -1,6 +1,6 @@
 # 表结构说明（docs/db.md）
 
-> 建表语句以 `chatbot/src/main/resources/db/migration/V001__init_schema.sql` 为准，本文只做索引式说明。表结构变更写新的编号脚本并同步本文。
+> 建表语句以 `chatbot/src/main/resources/db/migration/V001__init.sql` 为准，本文只做索引式说明。表结构变更写新的编号脚本并同步本文。
 > 版本：v0.1（2026-12-29）
 
 ## 通用规范
@@ -41,5 +41,6 @@
 
 | 脚本 | 内容 |
 | --- | --- |
-| `V001__init_schema.sql` | 全部建表与索引 |
-| `V002__seed_data.sql` | 平台配置、限流默认规则、5 条演示中药条目，可重复执行 |
+| `V001__init.sql` | 一键初始化：删除并重建 `herb_store`，建 23 张表，写入 23 张表的演示数据与初始账号，可反复执行 |
+
+内置账号：`admin` / `admin123`（管理员）、`test` / `test123`（测试人员）、`wang` / `123456`（店员）。脚本每次执行都会清空整个库并重建这三个账号与全部演示数据。
