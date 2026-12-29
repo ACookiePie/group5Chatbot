@@ -1,6 +1,7 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.dto.MessageResponse;
@@ -181,16 +182,32 @@ public class ChatMessageService {
         if ("superseded".equals(existing.getStatus())) {
             throw new BizException(ErrorCode.STATE_ERROR, "消息已被替换，不能编辑");
         }
-        ChatMessage upd = new ChatMessage();
-        upd.setId(messageId);
-        upd.setContent(content == null ? "" : content);
-        if (model != null) {
-            upd.setModel(model.trim());
+        // 显式 set 才能把 image_urls 清成 NULL；updateById 的 NOT_NULL 策略会忽略 null 字段。
+        LambdaUpdateWrapper<ChatMessage> upd = new LambdaUpdateWrapper<ChatMessage>()
+                .eq(ChatMessage::getId, messageId)
+                .set(ChatMessage::getContent, content == null ? "" : content)
+                .set(ChatMessage::getUpdateTime, LocalDateTime.now());
+        if (model != null && !model.isBlank()) {
+            upd.set(ChatMessage::getModel, model.trim());
         }
-        upd.setImageUrls(imageUrls == null || imageUrls.isEmpty() ? null : JsonUtil.toJson(imageUrls));
-        upd.setUpdateTime(LocalDateTime.now());
-        messageMapper.updateById(upd);
+        if (imageUrls != null) {
+            upd.set(ChatMessage::getImageUrls, imageUrls.isEmpty() ? null : JsonUtil.toJson(imageUrls));
+        }
+        messageMapper.update(null, upd);
+        sessionService.touch(sessionId, model);
+        sessionService.autoTitleIfDefault(sessionId, content);
         return messageMapper.selectById(messageId);
+    }
+
+    /**
+     * 供 2 号 /edit 在单事务内完成“更新用户消息 + 替换其后消息”，避免两次调用之间的并发追加被误替换。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage updateUserMessageAndSupersede(Long sessionId, Long userId, Long messageId, String content,
+                                                     String model, List<String> imageUrls) {
+        ChatMessage updated = updateUserMessage(sessionId, userId, messageId, content, model, imageUrls);
+        supersedeFrom(sessionId, messageId);
+        return updated;
     }
 
     /**
@@ -201,6 +218,7 @@ public class ChatMessageService {
         if (sessionId == null || afterMessageId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "sessionId 与 messageId 不能为空");
         }
+        sessionService.lockForUpdate(sessionId);
         ChatMessage anchor = messageMapper.selectById(afterMessageId);
         if (anchor == null || !sessionId.equals(anchor.getSessionId())) {
             throw new BizException(ErrorCode.NOT_FOUND, "消息不存在或不属于该会话");

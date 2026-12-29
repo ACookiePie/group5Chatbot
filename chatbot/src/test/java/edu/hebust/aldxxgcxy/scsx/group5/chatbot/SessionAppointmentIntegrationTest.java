@@ -712,8 +712,21 @@ class SessionAppointmentIntegrationTest {
         assertEquals("deepseek-chat", updated.getModel());
         assertTrue(updated.getImageUrls().contains("/uploads/b.png"));
         assertTrue(updated.getImageUrls().contains("/uploads/c.png"));
+        assertEquals("deepseek-chat", sessionService.get(sid, owner.id()).getModel());
         assertEquals("首条消息", messageService.listRecent(sid, 10).get(0).getContent());
         assertEquals("修改后的问题", messageService.listRecent(sid, 10).get(1).getContent());
+
+        ChatMessage keepImage = messageService.updateUserMessage(sid, owner.id(), target.getId(),
+                "只改文字", null, null);
+        assertEquals("只改文字", keepImage.getContent());
+        assertEquals("deepseek-chat", keepImage.getModel());
+        assertTrue(keepImage.getImageUrls().contains("/uploads/b.png"));
+
+        ChatMessage cleared = messageService.updateUserMessage(sid, owner.id(), target.getId(),
+                "清空图片", "deepseek-chat", List.of());
+        assertEquals("清空图片", cleared.getContent());
+        assertTrue(cleared.getImageUrls() == null || cleared.getImageUrls().isEmpty());
+        assertEquals("清空图片", messageService.listRecent(sid, 10).get(1).getContent());
 
         BizException otherOwner = assertThrows(BizException.class,
                 () -> messageService.updateUserMessage(sid, other.id(), target.getId(), "越权", "qwen-plus", null));
