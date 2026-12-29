@@ -103,14 +103,24 @@ public class SettingController implements UserModelConfigProvider {
         read(user.userId()).services().forEach(v -> old.put(v.id(),v));
         List<ServiceConfig> saved = new ArrayList<>();
         Set<String> ids = new HashSet<>();
+        var available = models.listModels().stream().map(ModelInfo::name).toList();
         ServiceConfig active = null;
         for (var v : input.services()) {
             check(v!=null && v.id()!=null && v.id().matches("[a-zA-Z0-9_-]{1,64}") && ids.add(v.id())
                 && v.name()!=null && !v.name().isBlank() && v.name().length()<=80,"服务名称或编号无效");
-            var available = models.listModels().stream().map(ModelInfo::name).toList();
+            var previous = old.get(v.id());
+            // Keep a dormant service and its encrypted key when all its models disappear.
+            // Only the stored configuration can be retained, never a client-supplied model.
+            if (previous != null && !v.enabled() && v.models().isEmpty()
+                    && Collections.disjoint(previous.models(), available)
+                    && Objects.equals(previous.baseUrl(), v.baseUrl())
+                    && Objects.toString(v.key(),"").isBlank()) {
+                saved.add(new ServiceConfig(previous.id(),previous.name(),previous.baseUrl(),false,
+                    previous.key(),previous.mask(),previous.model(),previous.params(),previous.models(),previous.options()));
+                continue;
+            }
             check(v.model()!=null && v.models().contains(v.model()) && available.containsAll(v.models())
                 && new HashSet<>(v.models()).size()==v.models().size(),"请选择平台已启用的关联模型和默认模型");
-            var previous = old.get(v.id());
             boolean unchangedBaseUrl = previous != null && Objects.equals(previous.baseUrl(), v.baseUrl());
             try {
                 URI uri = URI.create(v.baseUrl());

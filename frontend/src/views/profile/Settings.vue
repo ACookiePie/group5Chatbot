@@ -39,6 +39,7 @@ function show(settings) {
   for (const s of settings.services) s.models ??= s.model ? [s.model] : [];
   pruneNotice.value = "";
   data.value = settings;
+  reconcileModels();
 }
 function reconcileModels() {
   if (!data.value) return;
@@ -51,10 +52,14 @@ function reconcileModels() {
     s.options ??= {};
     for (const id of gone) delete s.options[id];
     if (gone.includes(s.model)) s.model = s.models[0] || "";
+    if (!s.models.length) {
+      s.enabled = false;
+      if (data.value.active === s.id) data.value.active = "";
+    }
     removed.push(`${s.name}（${gone.join("、")}）`);
   }
   pruneNotice.value = removed.length
-    ? `平台已停用模型 ${removed.join("；")}，已从本地配置移除，请确认默认模型后保存。`
+    ? `平台已停用模型 ${removed.join("；")}，无可用模型的服务已停用。请编辑服务并选择可用模型。`
     : "";
 }
 async function load() {
@@ -66,7 +71,6 @@ async function load() {
     ]);
     models.value = catalog.models || [];
     show(settings);
-    reconcileModels();
   } catch {
     failed.value = true;
   }
@@ -147,6 +151,7 @@ async function submit() {
     return ElMessage.warning("新增服务或更换地址时请填写 API Key");
   if (!choices(s).some((m) => m.name === s.model))
     return ElMessage.warning("请选择关联模型和默认模型");
+  if (existing.value && !existing.value.models.length) s.enabled = true;
   const services = existing.value
     ? data.value.services.map((v) => (v.id === s.id ? s : v))
     : [...data.value.services, s];
@@ -287,6 +292,7 @@ function choose(model) {
             </div>
           </button>
           <el-switch
+            :disabled="!s.models.length"
             :model-value="s.enabled"
             :aria-label="'启用' + s.name"
             @change="change(s)"

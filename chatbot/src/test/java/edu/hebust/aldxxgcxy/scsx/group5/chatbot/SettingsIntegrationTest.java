@@ -159,6 +159,30 @@ class SettingsIntegrationTest {
         }
     }
 
+    @Test void offlineServiceDoesNotBlockAnotherService() throws Exception {
+        String auth="Bearer "+login("admin","admin123");
+        db.update("update platform_config set config_value=? where config_key='models'",
+            "[{\"name\":\"live\",\"label\":\"live\",\"vision\":false,\"tools\":false}]");
+        long uid=db.queryForObject("select id from sys_user where username='admin'", Long.class);
+        String old="""
+            {"theme":"system","active":"a","services":[{"id":"a","name":"old","enabled":true,"baseUrl":"https://old.invalid","key":"stored","model":"gone","models":["gone"]}]}
+            """;
+        db.update("insert into user_setting(user_id,ai_services) values(?,?) on duplicate key update ai_services=values(ai_services)",uid,old);
+        String body="""
+            {"theme":"system","active":"b","services":[
+              {"id":"a","name":"old","enabled":false,"baseUrl":"https://old.invalid","model":"","models":[]},
+              {"id":"b","name":"new","enabled":true,"baseUrl":"https://1.1.1.1","key":"only-test-secret","model":"live","models":["live"]}]}
+            """;
+        mockMvc.perform(put("/api/settings").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(jsonPath("$.data.active").value("b"))
+            .andExpect(jsonPath("$.data.services[0].enabled").value(false))
+            .andExpect(jsonPath("$.data.services[0].models[0]").value("gone"))
+            .andExpect(jsonPath("$.data.services[0].key").value(""));
+        assertThat(provider.load(uid).model()).isEqualTo("live");
+    }
+
+    @Autowired private edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.platform.PlatformConfigService platform;
+
     @Test void settingsDecouplingAndTruncatedAudit() throws Exception {
         String auth="Bearer "+login("admin","admin123");
         long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
@@ -175,10 +199,9 @@ class SettingsIntegrationTest {
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload))
             .andExpect(jsonPath("$.code").value(40001));
-        db.update("insert into platform_config(config_key,config_value) values('models',?) on duplicate key update config_value=values(config_value)",
-            """
+        platform.set("models", """
             [{"name":"removed","label":"removed","vision":false,"tools":false}]
-            """.trim());
+            """.trim(),uid);
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload.replace("192.0.2.1","192.0.2.2")))
             .andExpect(jsonPath("$.code").value(40001));

@@ -55,3 +55,21 @@ test('usage keeps local time', async ({ page }) => {
   await expect(page.getByText('2025-01-01 00:01:02')).toBeVisible()
   await expect(page.locator('.ring')).toBeVisible()
 })
+
+test('retired models do not prevent changing another service', async ({ page }) => {
+  const settings = { active: 'old', theme: 'system', services: [
+    { id: 'old', name: 'Offline', model: 'gone', models: ['gone'], enabled: true, baseUrl: 'https://old.invalid' },
+    { id: 'new', name: 'Online', model: 'live', models: ['live'], enabled: true, baseUrl: 'https://new.invalid' },
+  ] }
+  await page.route('**/api/models', route => route.fulfill({ json: { code: 0, data: { models: [{ name: 'live' }] } } }))
+  await page.route('**/api/settings', route => route.fulfill({ json: { code: 0,
+    data: route.request().method() === 'PUT' ? route.request().postDataJSON() : settings } }))
+  await page.goto('/settings')
+  await expect(page.getByText(/无可用模型的服务已停用/)).toBeVisible()
+  const update = page.waitForRequest(r => r.url().endsWith('/api/settings') && r.method() === 'PUT')
+  await page.locator('article').filter({ hasText: 'Online' }).locator('.el-switch').click()
+  const body = (await update).postDataJSON()
+  expect(body.active).toBe('')
+  expect(body.services[0]).toMatchObject({ enabled: false, models: [] })
+  expect(body.services[1]).toMatchObject({ enabled: false, models: ['live'] })
+})
