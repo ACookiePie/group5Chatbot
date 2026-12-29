@@ -206,4 +206,13 @@ pnpm dev          # 或 npm run dev
 2. 提交 — Conventional Commits：`feat:` `fix:` `docs:` `refactor:` `chore:`
 3. 提交粒度 — 小而完整，提交信息写清做了什么
 4. 敏感信息 — 不提交 API Key、数据库口令、`.env`、`application-local.yml`；提交前先补好 `.gitignore`，只提交 `.example` 模板
-5. 接口优先 — 接口契约先定（`docs/api.md`），前端可用 mock 并行开发；公共目录（`common/`、`api/request.js`、`api/sse.js`、`mock/`）改动需 6 号 review
+5. 接口优先 — 接口契约先定（`docs/api.md`），前端可用 mock 并行开发；公共目录（`common/`、`api/request.js`、`api/sse.js`、`mock/`、`styles/`）改动需 6 号 review
+
+### 前端约定
+
+1. 公共样式唯一入口 — 全局 CSS 统一放在 `frontend/src/styles/index.css`（主题变量、reset/基础排版、公共布局类、Element Plus 变量与样式覆盖），`main.js` 只引入这一个公共 CSS；禁止各页面/模块新建全局 CSS 文件。
+2. 统一变量 — 颜色、字体、字号、圆角、间距、阴影一律用 `index.css` 中 `:root` / `html.dark` 定义的 CSS 变量（`var(--...)`），禁止在组件里写死色值或另起一套 token；深色模式靠 `html.dark` 切换变量，组件不单独写深色分支。
+3. 尽量不在 `.vue` 里写 CSS — 顺序固定：先复用 `styles/index.css` 已有公共类和变量；公共样式缺失时优先把所需样式补进 `styles/index.css`（可复用就加，不要先写私有样式）；只有与公共样式存在较大冲突、确属该组件私有的布局微调时，才在 `<style scoped>` 中写少量必要规则。禁止在 `.vue` 内复制公共样式、重定义 `:root` 或覆盖全局标签。
+4. 复用优先 — 优先使用 Element Plus 与公共组件（`AppPagination`、`EmptyState`、`ErrorState`、`ModelSelector`、`AnnouncementCard`、`KnowledgeRefCard`、`ConfirmActionCard`），不要另写一套同功能组件或样式；新增公共类前先搜索 `index.css` 是否已有。
+5. 样式写法 — 类名语义化、短横线风格（如 `.member-toolbar`），避免单字母或与 Element Plus 冲突的类名；禁止行内 `style`（动态计算宽度/颜色等确需绑定时除外）；页面需适配移动端（375px 宽无横向溢出，宽表格横向滚动）。
+6. 公共样式改动 — 修改或新增 `frontend/src/styles/index.css` 中的变量、公共类会影响所有页面，需在 PR 中说明影响范围并经 6 号 review。
