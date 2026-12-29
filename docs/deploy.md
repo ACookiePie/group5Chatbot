@@ -14,6 +14,9 @@ mysql -h <host> -P 3306 -u <user> -p < chatbot/src/main/resources/db/migration/V
 
 `V001__init.sql` 自带删库重建：先 `DROP DATABASE herb_store` 再建库建表，并写入 23 张表的演示数据与初始账号，每次执行都是全新状态。内置账号：`admin` / `admin123`（管理员），`test` / `test123`（测试人员），`wang` / `123456`（店员）。
 
+只重置表数据、保留表结构与数据库账号时执行：`mysql -h <host> -P 3306 -u <user> -p herb_store < chatbot/src/main/resources/db/migration/reset_data.sql`，它会清空 23 张表并重写演示数据与应用账号。
+
+
 云端实例安全组放行部署机与各成员出口 IP。`ngram_token_size` 保持默认 2。
 
 ## 3. 后端
