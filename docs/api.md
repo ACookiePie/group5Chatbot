@@ -114,7 +114,26 @@
 - `seq` 并发：追加消息时在当前事务内 `SELECT ... FOR UPDATE` 锁定会话行后再计算 `MAX(seq)+1`，同一会话的消息写入串行化
 
 ### AI 对话（2 号）
-`POST /api/sessions/{id}/chat`、`/regenerate`、`/edit`，SSE 事件见技术文档 6.3，字段待补。
+
+所有对话接口均需登录；请求体为 JSON，响应为 `Content-Type: text/event-stream;charset=UTF-8`（SSE，事件见技术文档 6.3）。连接建立前的鉴权、参数、归属、限流等错误按统一 `{ code, message, data }` JSON 返回；SSE 建立后的模型、超时或内部错误通过 `error` 事件返回。
+
+| 方法 | 路径 | 请求体 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/sessions/{id}/chat` | `{ content, model?, imageUrls? }` | `content` 与 `imageUrls` 至少一项非空；`imageUrls` 为 `/api/upload/image` 返回的 URL 数组；`model` 省略时使用会话或平台默认模型；携带图片时模型必须具有 `vision` 能力 |
+| POST | `/api/sessions/{id}/regenerate` | `{ model? }` | 重新生成最后一条助手回复：旧助手消息置 `superseded`，复用最后一条未被替换的用户消息重新执行对话流水线 |
+| POST | `/api/sessions/{id}/edit` | `{ messageId, content, model?, imageUrls? }` | `messageId` 为目标用户消息；更新内容/图片并将该消息之后的消息置 `superseded`，再从该消息重新生成；`model` 省略时沿用会话模型 |
+
+SSE 事件（`event:` + 单行 JSON `data:`）：
+
+- `start`：`{ messageId, sessionId, model }`，建立流后立即发送；id 为数字。
+- `delta`：`{ content }`，文本增量。
+- `tool_call`：`{ name, status: "start"|"done", args?, durationMs?, summary? }`。
+- `reference`：`{ items: [{ knowledgeId, name, summary, source }] }`。
+- `action_proposal`：`{ actionId, actionType, title, fields: [{ label, value }], expiresAt }`。
+- `done`：`{ messageId, status: "success", model, promptTokens, completionTokens, latencyMs, refused }`；拒答也以 `done` 返回并带 `refused: true`。
+- `error`：`{ code, message }`（如 50200 模型调用失败、50201 模型超时）。
+
+`POST /api/assistant/actions/{id}/confirm` 返回 `{ actionId, status, resultJson }`；`POST /api/assistant/actions/{id}/reject` 返回 `{ actionId, status, resultJson }`（取消时 `resultJson` 可为 null）。两者由 2 号 `AssistantController` 调用 `PendingActionService`，校验归属与幂等；`status` 使用 `PROPOSED` / `CONFIRMED` / `EXECUTED` / `REJECTED` / `EXPIRED` / `FAILED`。
 
 ### 个人中心与设置（4 号）
 - GET /api/settings 返回当前用户的 theme（system/light/dark）、active（服务 ID，空串回退平台）、services 数组。PUT /api/settings 提交完整配置，返回脱敏结果。
