@@ -81,12 +81,13 @@ public class AdminUserService {
         if (status == null || (status != 0 && status != 1)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "状态只能为 0 或 1");
         }
-        UserEntity target = requireUser(id);
+        LockedUser locked = lockForAdminMutation(id);
+        UserEntity target = locked.target();
         if (status == 0) {
             if (id.equals(operatorId)) {
                 throw new BizException(ErrorCode.STATE_ERROR, "不能禁用当前登录账号");
             }
-            if ("admin".equalsIgnoreCase(target.getRole()) && countActiveAdmins() <= 1) {
+            if (isActiveAdmin(target) && locked.activeAdminCount() <= 1) {
                 throw new BizException(ErrorCode.STATE_ERROR, "不能禁用最后一个管理员");
             }
         }
@@ -127,7 +128,8 @@ public class AdminUserService {
         if (!ROLES.contains(role)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "角色只能为 user 或 admin");
         }
-        UserEntity target = requireUser(id);
+        LockedUser locked = lockForAdminMutation(id);
+        UserEntity target = locked.target();
         String currentRole = target.getRole() == null ? "user" : target.getRole().toLowerCase(Locale.ROOT);
         if (currentRole.equals(role)) {
             return AdminUserResponse.from(target);
@@ -136,7 +138,7 @@ public class AdminUserService {
             if (id.equals(operatorId)) {
                 throw new BizException(ErrorCode.STATE_ERROR, "不能修改当前登录管理员的角色");
             }
-            if (countActiveAdmins() <= 1) {
+            if (isActiveAdmin(target) && locked.activeAdminCount() <= 1) {
                 throw new BizException(ErrorCode.STATE_ERROR, "不能取消最后一个管理员");
             }
         }
@@ -160,11 +162,28 @@ public class AdminUserService {
         return user;
     }
 
-    private long countActiveAdmins() {
-        Long count = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
-                .eq(UserEntity::getRole, "admin")
-                .eq(UserEntity::getStatus, 1));
-        return count == null ? 0 : count;
+    /**
+     * Serializes admin role/status mutations across instances: lock the current active admin rows in id
+     * order first, then lock and re-read the target so the last-admin check is based on current state.
+     */
+    private LockedUser lockForAdminMutation(Long id) {
+        if (id == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "用户不存在");
+        }
+        List<Long> activeAdminIds = userMapper.lockActiveAdminIds();
+        UserEntity target = userMapper.selectByIdForUpdate(id);
+        if (target == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "用户不存在");
+        }
+        return new LockedUser(target, activeAdminIds.size());
+    }
+
+    private static boolean isActiveAdmin(UserEntity user) {
+        return "admin".equalsIgnoreCase(user.getRole())
+                && user.getStatus() != null && user.getStatus() == 1;
+    }
+
+    private record LockedUser(UserEntity target, int activeAdminCount) {
     }
 
     private static void validatePassword(String password) {

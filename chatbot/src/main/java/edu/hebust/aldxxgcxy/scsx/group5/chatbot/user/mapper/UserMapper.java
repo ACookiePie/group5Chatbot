@@ -8,12 +8,31 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Mapper
 public interface UserMapper extends BaseMapper<UserEntity> {
 
     @Select("SELECT COUNT(*) FROM sys_user WHERE username = #{username}")
     int countByUsernameIncludingDeleted(@Param("username") String username);
+
+    @Select("""
+            SELECT id FROM sys_user
+            WHERE role = 'admin' AND status = 1 AND deleted = 0
+            ORDER BY id
+            FOR UPDATE
+            """)
+    List<Long> lockActiveAdminIds();
+
+    @Select("""
+            SELECT id, username, password, nickname, avatar, phone, role, status,
+                   pwd_version AS pwdVersion, last_login_time AS lastLoginTime,
+                   create_time AS createTime, update_time AS updateTime, deleted
+            FROM sys_user
+            WHERE id = #{id} AND deleted = 0
+            FOR UPDATE
+            """)
+    UserEntity selectByIdForUpdate(@Param("id") Long id);
 
     @Update("""
             UPDATE sys_user
