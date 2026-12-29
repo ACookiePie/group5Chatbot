@@ -23,11 +23,13 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: process.platform === 'win32' ? '.\\mvnw.cmd spring-boot:run' : './mvnw spring-boot:run',
+      command: process.platform === 'win32'
+        ? '.\\mvnw.cmd -Dspring-boot.run.testClasspath=all spring-boot:run'
+        : './mvnw -Dspring-boot.run.testClasspath=all spring-boot:run',
       cwd: path.join(projectDir, 'chatbot'),
       env: {
         ...process.env,
-        SPRING_PROFILES_ACTIVE: 'demo',
+        SPRING_PROFILES_ACTIVE: 'e2e',
       },
       url: 'http://127.0.0.1:8080/api/health',
       reuseExistingServer: true,
