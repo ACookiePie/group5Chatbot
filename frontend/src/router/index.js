@@ -31,6 +31,42 @@ const routes = [
         meta: { requiresAuth: true, requiresAdmin: true, title: '会员档案' },
       },
       {
+        path: 'inventory',
+        name: 'inventory',
+        component: () => import('@/views/biz/InventoryList.vue'),
+        meta: { requiresAuth: true, title: '库存管理' },
+      },
+      {
+        path: 'admin/users',
+        name: 'admin-users',
+        component: () => import('@/views/admin/UserList.vue'),
+        meta: { requiresAuth: true, requiresAdmin: true, title: '用户管理' },
+      },
+      {
+        path: 'admin/stats',
+        name: 'admin-stats',
+        component: () => import('@/views/admin/Stats.vue'),
+        meta: { requiresAuth: true, requiresAdmin: true, title: '统计概览' },
+      },
+      {
+        path: 'admin/config',
+        name: 'admin-config',
+        component: () => import('@/views/admin/PlatformConfig.vue'),
+        meta: { requiresAuth: true, requiresAdmin: true, title: '平台配置' },
+      },
+      {
+        path: 'admin/audit',
+        name: 'admin-audit',
+        component: () => import('@/views/admin/AuditLog.vue'),
+        meta: { requiresAuth: true, requiresAdmin: true, title: '审计日志' },
+      },
+      {
+        path: 'admin/rate-limit',
+        name: 'admin-rate-limit',
+        component: () => import('@/views/admin/RateLimit.vue'),
+        meta: { requiresAuth: true, requiresAdmin: true, title: '限流配置' },
+      },
+      {
         path: 'account',
         name: 'account',
         component: () => import('@/views/account/AccountView.vue'),

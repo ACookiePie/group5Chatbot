@@ -3,10 +3,15 @@ import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  Box,
   Collection,
+  DataAnalysis,
+  Document,
   Menu,
   Setting,
   SwitchButton,
+  Timer,
+  User,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { avatarInitial } from '@/utils/format'
@@ -21,7 +26,13 @@ const navItems = computed(() => {
   const items = []
   if (auth.isAdmin) {
     items.push({ path: '/members', label: '会员档案', icon: Collection })
+    items.push({ path: '/admin/users', label: '用户管理', icon: User })
+    items.push({ path: '/admin/stats', label: '统计概览', icon: DataAnalysis })
+    items.push({ path: '/admin/config', label: '平台配置', icon: Setting })
+    items.push({ path: '/admin/audit', label: '审计日志', icon: Document })
+    items.push({ path: '/admin/rate-limit', label: '限流配置', icon: Timer })
   }
+  items.push({ path: '/inventory', label: '库存管理', icon: Box })
   items.push({ path: '/account', label: '账户设置', icon: Setting })
   return items
 })
