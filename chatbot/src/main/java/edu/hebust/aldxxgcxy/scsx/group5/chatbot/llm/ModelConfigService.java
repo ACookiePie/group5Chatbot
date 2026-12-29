@@ -39,7 +39,7 @@ public class ModelConfigService {
         ModelParams params = null;
         UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
         if (provider != null && userId != null) {
-            ModelConfig userConfig = provider.load(userId);
+            ModelConfig userConfig = provider.load(userId, requestedModel);
             if (userConfig != null) {
                 baseUrl = userConfig.baseUrl();
                 apiKey = userConfig.apiKey();

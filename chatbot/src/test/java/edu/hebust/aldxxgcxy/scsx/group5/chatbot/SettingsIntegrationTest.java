@@ -1,0 +1,140 @@
+package edu.hebust.aldxxgcxy.scsx.group5.chatbot;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.jayway.jsonpath.JsonPath;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.entity.LoginLogEntity;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.mapper.LoginLogMapper;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.init.AppInitializer;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.TokenEpochService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.entity.MemberEntity;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.mapper.MemberMapper;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.tool.MemberQueryTool;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.entity.UserEntity;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.mapper.UserMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Transactional
+class SettingsIntegrationTest {
+    @Autowired private MockMvc mockMvc;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate db;
+    @Test void personalUsageAndSettings() throws Exception {
+        String auth="Bearer "+login("admin","Admin@12345");
+        long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
+        db.update("insert into usage_log(user_id,model,total_tokens) values(?, 'fixture', 123),(99999,'fixture',900)",uid);
+        db.update("insert into usage_log(user_id,model,total_tokens,request_type) values(?, 'fixture', 700,'demo')",uid);
+        mockMvc.perform(get("/api/usage/summary?model=fixture").header("Authorization",auth))
+            .andExpect(jsonPath("$.data.tokens").value(123));
+        mockMvc.perform(get("/api/usage/logs?model=fixture").header("Authorization",auth))
+            .andExpect(jsonPath("$.data.total").value(1));
+        mockMvc.perform(put("/api/settings").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+            .content("""
+            {"theme":"dark","active":"","services":[]}
+            """)).andExpect(jsonPath("$.data.theme").value("dark"));
+    }
+
+    @Autowired private edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.UserModelConfigProvider provider;
+
+    @Test void modelBinding() throws Exception {
+        String auth="Bearer "+login("admin","Admin@12345");
+        long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
+        db.update("insert into platform_config(config_key,config_value) values('models',?) on duplicate key update config_value=values(config_value)",
+            """
+            [{"name":"sample","label":"test","vision":false,"tools":false},{"name":"other","label":"other","vision":false,"tools":false}]
+            """);
+        String payload="""
+            {"theme":"system","active":"b","services":[
+            {"id":"a","name":"first","baseUrl":"https://1.1.1.1","enabled":true,"model":"sample","key":"sample-secret-1111"},
+            {"id":"b","name":"second","baseUrl":"https://8.8.8.8","enabled":true,"model":"sample","key":"sample-secret-2222","models":["sample","other"],"options":{"sample":{"alias":"A","params":{"reasoningEffort":"low"}},"other":{"alias":"B","params":{"temperature":0.7}}}}]}
+            """;
+        var response=mockMvc.perform(put("/api/settings").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(jsonPath("$.code").value(0))
+            .andReturn().getResponse().getContentAsString();
+        assertThat(response).doesNotContain("sample-secret").contains("other");
+        mockMvc.perform(put("/api/settings").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"other\"","\"unlisted\"")))
+            .andExpect(jsonPath("$.code").value(40001));
+        assertThat(provider.load(uid).apiKey()).isEqualTo("sample-secret-2222");
+        assertThat(provider.load(uid,"other").params().temperature()).isEqualTo(0.7);
+        assertThatThrownBy(() -> provider.load(uid,"custom")).isInstanceOf(BizException.class);
+        assertThat(response).contains("\"alias\":\"B\"");
+        assertThat(provider.load(uid).params().reasoningEffort()).isEqualTo("low");
+        mockMvc.perform(put("/api/settings").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"sample\"","\"custom\"")))
+            .andExpect(jsonPath("$.code").value(40001));
+    }
+
+    @Test void usageBreakdown() throws Exception {
+        String auth="Bearer "+login("admin","Admin@12345");
+        long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
+        for(int i=0;i<22;i++){
+            db.update("""
+                insert into usage_log(user_id,model,status,request_type,create_time,prompt_tokens,completion_tokens,total_tokens)
+                values(?,?,?,?,?,3,2,5)
+                """,uid,i==0?"b":"a",i==0?"error":i==1?"aborted":"success",i==0?"tool":"chat",
+                i==0?"2025-04-02 23:59:59":"2025-04-01 00:00:00");
+        }
+        String range="?start=2025-04-01&end=2025-04-02";
+        mockMvc.perform(get("/api/usage/summary"+range).header("Authorization",auth))
+            .andExpect(jsonPath("$.data.successes").value(20))
+            .andExpect(jsonPath("$.data.daily[0].prompt").value(63))
+            .andExpect(jsonPath("$.data.daily[1].completion").value(2))
+            .andExpect(jsonPath("$.data.byModel[0].tokens").value(105))
+            .andExpect(jsonPath("$.data.tokens").value(110));
+        mockMvc.perform(get("/api/usage/logs"+range+"&page=2").header("Authorization",auth))
+            .andExpect(jsonPath("$.data.list.length()").value(2));
+        mockMvc.perform(get("/api/usage/summary"+range+"&type=tool&status=error&model=b").header("Authorization",auth))
+            .andExpect(jsonPath("$.data.calls").value(1));
+    }
+
+    @Test void content() throws Exception {
+        String auth="Bearer "+login("admin","Admin@12345");
+        mockMvc.perform(post("/api/admin/knowledge").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+            .content("""
+            {"name":"test herb","alias":"","nature":"","meridian":"","category":"a","source":"test","tags":"a|b","status":true}
+            """)).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(get("/api/knowledge").header("Authorization",auth)).andExpect(jsonPath("$.data[0].name").value("test herb"));
+        mockMvc.perform(post("/api/admin/announcements").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON)
+            .content("""
+            {"title":"test","content":"test","status":false}
+            """)).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(get("/api/announcements").header("Authorization",auth))
+            .andExpect(jsonPath("$.data[?(@.title=='test')]").isEmpty());
+    }
+    private String login(String username, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","password":"%s"}
+                                """.formatted(username, password)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return JsonPath.read(result.getResponse().getContentAsString(), "$.data.token");
+    }
+}

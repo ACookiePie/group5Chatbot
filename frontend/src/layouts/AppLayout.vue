@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  Bell, DataLine,
   Box,
   Collection,
   DataAnalysis,
@@ -21,6 +22,14 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const mobileOpen = ref(false)
+import { onMounted } from 'vue'
+import request from '@/api/request'
+import { applyTheme } from '@/stores/settings'
+onMounted(async () => {
+  const token = auth.token
+  const settings = await request.get('/settings').catch(() => null)
+  if (settings && token === auth.token) applyTheme(settings.theme)
+})
 
 const navItems = computed(() => {
   const items = []
@@ -34,6 +43,12 @@ const navItems = computed(() => {
   }
   items.push({ path: '/inventory', label: '库存管理', icon: Box })
   items.push({ path: '/account', label: '账户设置', icon: Setting })
+  items.push(
+    { path: '/knowledge', label: '中药知识库', icon: Collection },
+    { path: '/announcements', label: '门店公告', icon: Bell },
+    { path: '/usage', label: '项目用量', icon: DataLine },
+    { path: '/settings', label: '偏好设置', icon: Setting },
+  )
   return items
 })
 
@@ -171,3 +186,10 @@ async function logout() {
     </el-drawer>
   </div>
 </template>
+
+<style scoped>
+.workspace-main :deep(.module) { width:min(1180px,100%); padding:clamp(16px,3vw,40px); margin:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:18px }
+.workspace-main :deep(.module header) { display:flex; flex-wrap:wrap; align-items:center; gap:12px; justify-content:space-between }
+.workspace-main :deep(.module .el-card) { border-radius:16px }
+.workspace-main :deep(.module h2) { font-size:22px; margin:0 }
+</style>

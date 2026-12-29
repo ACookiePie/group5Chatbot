@@ -403,11 +403,11 @@ INSERT INTO chat_message (session_id, user_id, role, content, model, prompt_toke
 
 -- 10. 用量日志
 INSERT INTO usage_log (user_id, session_id, message_id, model, prompt_tokens, completion_tokens, total_tokens, latency_ms, status, error_msg, request_type, create_time) VALUES
-(2, 1, 2, 'qwen-plus', 120, 82, 202, 2300, 'success', NULL, 'chat', DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(2, 1, 4, 'qwen-plus', 98, 31, 129, 1100, 'aborted', NULL, 'chat', DATE_SUB(NOW(), INTERVAL 2 DAY)),
-(2, 2, 6, 'qwen-plus', 110, 70, 180, 2100, 'success', NULL, 'chat', DATE_SUB(NOW(), INTERVAL 1 DAY)),
-(2, 2, 8, 'qwen-plus', 160, 45, 205, 900, 'success', NULL, 'chat', DATE_SUB(NOW(), INTERVAL 5 HOUR)),
-(3, NULL, NULL, 'qwen-plus', 0, 0, 0, 30000, 'error', '模型响应超时', 'chat', DATE_SUB(NOW(), INTERVAL 6 HOUR));
+(2, 1, 2, 'qwen-plus', 120, 82, 202, 2300, 'success', NULL, 'demo', DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(2, 1, 4, 'qwen-plus', 98, 31, 129, 1100, 'aborted', NULL, 'demo', DATE_SUB(NOW(), INTERVAL 2 DAY)),
+(2, 2, 6, 'qwen-plus', 110, 70, 180, 2100, 'success', NULL, 'demo', DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(2, 2, 8, 'qwen-plus', 160, 45, 205, 900, 'success', NULL, 'demo', DATE_SUB(NOW(), INTERVAL 5 HOUR)),
+(3, NULL, NULL, 'qwen-plus', 0, 0, 0, 30000, 'error', '模型响应超时', 'demo', DATE_SUB(NOW(), INTERVAL 6 HOUR));
 
 -- 11. 待确认写操作
 INSERT INTO pending_action (user_id, session_id, message_id, tool_name, action_type, title, payload_json, preview_json, status, idempotency_key, expire_at, executed_at, result_json, create_time) VALUES
