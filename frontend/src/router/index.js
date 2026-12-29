@@ -54,7 +54,7 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (auth.token && !auth.initialized) {
+  if (auth.token && (!auth.initialized || (!auth.user && auth.restoreError))) {
     await auth.restore()
   } else if (!auth.initialized) {
     auth.initialized = true

@@ -8,6 +8,7 @@ export const useAuthStore = defineStore('auth', {
     token: localStorage.getItem(TOKEN_KEY) || '',
     user: null,
     initialized: false,
+    restoreError: '',
   }),
   getters: {
     isAuthenticated: (state) => Boolean(state.token && state.user),
@@ -19,12 +20,14 @@ export const useAuthStore = defineStore('auth', {
       this.token = session.token
       this.user = session.user
       this.initialized = true
+      this.restoreError = ''
       localStorage.setItem(TOKEN_KEY, session.token)
     },
     clearSession() {
       this.token = ''
       this.user = null
       this.initialized = true
+      this.restoreError = ''
       localStorage.removeItem(TOKEN_KEY)
     },
     async login(credentials) {
@@ -44,10 +47,13 @@ export const useAuthStore = defineStore('auth', {
       }
       try {
         this.user = await authApi.getCurrentUser()
+        this.restoreError = ''
         return true
       } catch (error) {
         if ([40100, 40101, 40102].includes(Number(error?.code))) {
           this.clearSession()
+        } else {
+          this.restoreError = error.message || '登录状态恢复失败'
         }
         return false
       } finally {

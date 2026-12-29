@@ -43,8 +43,13 @@ function handleError(code, message) {
     authNotified = true
     localStorage.removeItem('token')
     ElMessage.error('登录已失效，请重新登录')
-    const redirect = encodeURIComponent(window.location.pathname + window.location.search)
-    window.location.href = `/login?redirect=${redirect}`
+    const onAuthPage = window.location.pathname === '/login' || window.location.pathname === '/register'
+    if (!onAuthPage) {
+      const redirect = encodeURIComponent(window.location.pathname + window.location.search)
+      window.location.href = `/login?redirect=${redirect}`
+    } else if (window.location.pathname !== '/login' || window.location.search) {
+      window.location.href = '/login'
+    }
     setTimeout(() => { authNotified = false }, 1500)
     return
   }
