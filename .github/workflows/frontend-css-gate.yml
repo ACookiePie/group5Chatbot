@@ -1,0 +1,36 @@
+name: Frontend CSS Gate
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'scripts/check-frontend-css.mjs'
+      - '.github/workflows/frontend-css-gate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  css-gate:
+    name: Frontend CSS conventions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run frontend CSS gate
+        run: node scripts/check-frontend-css.mjs --github --report=css-gate-report.md
+
+      - name: Upload CSS gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-css-gate-report
+          path: css-gate-report.md
+          if-no-files-found: warn
