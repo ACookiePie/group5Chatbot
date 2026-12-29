@@ -122,7 +122,7 @@ async function submit() {
 .auth-heading h2 { color: var(--ink); font-family: var(--font-serif); font-size: 34px; line-height: 1.25; letter-spacing: 0; }
 .auth-heading > p:last-child { margin-top: 9px; color: var(--muted); line-height: 1.7; }
 .auth-form :deep(.el-form-item) { margin-bottom: 20px; }
-.form-error { margin: -4px 0 16px; padding: 10px 12px; color: var(--danger); background: #fbefed; border: 1px solid #edcbc7; border-radius: 6px; font-size: 13px; }
+.form-error { margin: -4px 0 16px; padding: 10px 12px; color: var(--danger); background: var(--danger-pale); border: 1px solid var(--danger-border); border-radius: 6px; font-size: 13px; }
 .submit-button { width: 100%; min-height: 46px; margin-top: 4px; }
 .auth-switch { margin-top: 22px; color: var(--muted); text-align: center; }
 .auth-switch a { margin-left: 4px; color: var(--primary); font-weight: 700; }

@@ -174,7 +174,7 @@ async function logout() {
   display: flex;
   flex-direction: column;
   background: var(--sidebar);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 .sidebar {
@@ -182,7 +182,7 @@ async function logout() {
   top: 0;
   height: 100vh;
   padding: 28px 18px 20px;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid var(--sidebar-faint-border);
 }
 
 .brand {
@@ -191,7 +191,7 @@ async function logout() {
   align-items: center;
   gap: 11px;
   padding: 0 6px;
-  color: #fff;
+  color: var(--on-brand);
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -204,9 +204,9 @@ async function logout() {
   height: 38px;
   flex: 0 0 auto;
   place-items: center;
-  color: #fff;
+  color: var(--on-brand);
   background: var(--accent);
-  border: 1px solid rgba(255, 255, 255, 0.32);
+  border: 1px solid var(--brand-border);
   border-radius: 4px;
   font-family: var(--font-serif);
   font-size: 21px;
@@ -240,7 +240,7 @@ async function logout() {
 
 .nav-label {
   margin: 40px 10px 10px;
-  color: #78958a;
+  color: var(--sidebar-label);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
@@ -259,7 +259,7 @@ async function logout() {
   align-items: center;
   gap: 11px;
   padding: 11px 12px;
-  color: #c8d9d2;
+  color: var(--sidebar-text);
   background: transparent;
   border: 0;
   border-radius: 6px;
@@ -271,13 +271,13 @@ async function logout() {
 }
 
 .nav-item:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.07);
+  color: var(--on-brand);
+  background: var(--sidebar-hover);
 }
 
 .nav-item.active {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.11);
+  color: var(--on-brand);
+  background: var(--sidebar-active);
 }
 
 .nav-item.active::before {
@@ -286,7 +286,7 @@ async function logout() {
   bottom: 9px;
   left: 0;
   width: 3px;
-  background: #d98660;
+  background: var(--accent-strong);
   border-radius: 0 2px 2px 0;
   content: "";
 }
@@ -304,7 +304,7 @@ async function logout() {
   align-items: center;
   gap: 10px;
   padding: 14px 8px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--sidebar-border);
 }
 
 .user-avatar {
@@ -313,9 +313,9 @@ async function logout() {
   height: 36px;
   flex: 0 0 auto;
   place-items: center;
-  color: #fff;
-  background: #2c5d4f;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--on-brand);
+  background: var(--avatar-bg);
+  border: 1px solid var(--sidebar-avatar-border);
   border-radius: 50%;
   font-family: var(--font-serif);
   font-size: 16px;
@@ -365,12 +365,12 @@ async function logout() {
 }
 
 .logout-button {
-  color: #9fb9af;
+  color: var(--sidebar-icon-muted);
 }
 
 .logout-button:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--on-brand);
+  background: var(--sidebar-faint-border);
 }
 
 .workspace {
@@ -445,12 +445,5 @@ async function logout() {
   .workspace-main {
     min-height: calc(100vh - 58px);
   }
-}
-</style>
-
-<style>
-.mobile-drawer .el-drawer__body {
-  padding: 0;
-  background: var(--sidebar);
 }
 </style>

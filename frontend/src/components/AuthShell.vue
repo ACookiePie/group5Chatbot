@@ -54,8 +54,8 @@ import authHerbs from '@/assets/auth-herbs.jpg'
   position: relative;
   min-height: 100vh;
   overflow: hidden;
-  color: #fff;
-  background: #17352d;
+  color: var(--on-brand);
+  background: var(--auth-visual-bg);
 }
 
 .auth-visual img {
@@ -70,7 +70,7 @@ import authHerbs from '@/assets/auth-herbs.jpg'
 .visual-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(11, 31, 26, 0.76);
+  background: var(--auth-overlay);
 }
 
 .visual-brand {
@@ -91,9 +91,9 @@ import authHerbs from '@/assets/auth-herbs.jpg'
   width: 36px;
   height: 36px;
   place-items: center;
-  color: #fff;
+  color: var(--on-brand);
   background: var(--accent);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid var(--on-brand-border);
   border-radius: 4px;
   font-family: var(--font-serif);
   font-size: 20px;
@@ -111,7 +111,7 @@ import authHerbs from '@/assets/auth-herbs.jpg'
 
 .visual-eyebrow {
   margin-bottom: 14px;
-  color: #e1b79f;
+  color: var(--accent-soft);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -128,7 +128,7 @@ import authHerbs from '@/assets/auth-herbs.jpg'
 .visual-subtitle {
   max-width: 470px;
   margin-top: 20px;
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--on-brand-muted);
   font-size: 15px;
   line-height: 1.8;
 }
@@ -138,12 +138,12 @@ import authHerbs from '@/assets/auth-herbs.jpg'
   z-index: 1;
   right: 26px;
   bottom: 22px;
-  color: rgba(255, 255, 255, 0.54);
+  color: var(--on-brand-subtle);
   font-size: 11px;
 }
 
 .photo-credit:hover {
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--on-brand-strong);
 }
 
 .auth-form-zone {
@@ -183,7 +183,7 @@ import authHerbs from '@/assets/auth-herbs.jpg'
   }
 
   .visual-overlay {
-    background: rgba(11, 31, 26, 0.7);
+    background: var(--auth-overlay-mobile);
   }
 
   .visual-brand,

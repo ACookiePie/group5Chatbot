@@ -381,7 +381,7 @@ onMounted(fetchMembers)
 .summary-note { color: var(--muted); font-size: 12px; }
 .member-table { width: 100%; }
 .name-cell { display: flex; min-width: 0; align-items: center; gap: 10px; }
-.mini-avatar { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; color: var(--primary-dark); background: var(--primary-pale); border: 1px solid #cbe0d6; border-radius: 50%; font-family: var(--font-serif); font-size: 14px; font-weight: 700; }
+.mini-avatar { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; color: var(--primary-dark); background: var(--primary-pale); border: 1px solid var(--primary-line); border-radius: 50%; font-family: var(--font-serif); font-size: 14px; font-weight: 700; }
 .name-cell strong, .name-cell small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name-cell strong { color: var(--ink); font-size: 14px; }
 .name-cell small { margin-top: 2px; color: var(--muted); font-size: 11px; }
