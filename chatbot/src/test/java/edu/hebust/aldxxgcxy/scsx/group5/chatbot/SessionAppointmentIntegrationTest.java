@@ -759,6 +759,21 @@ class SessionAppointmentIntegrationTest {
         BizException archived = assertThrows(BizException.class,
                 () -> messageService.updateUserMessage(archivedSid, owner.id(), archivedMsg.getId(), "归档编辑", "qwen-plus", null));
         assertEquals(ErrorCode.STATE_ERROR, archived.getErrorCode());
+
+        MvcResult atomicCreated = mockMvc.perform(post("/api/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long atomicSid = ((Number) data(atomicCreated).get("id")).longValue();
+        ChatMessage atomicTarget = messageService.appendUserMessage(atomicSid, owner.id(), "原子编辑前", "qwen-plus", null);
+        messageService.appendUserMessage(atomicSid, owner.id(), "会被替换的后续消息", "qwen-plus", null);
+        ChatMessage atomicUpdated = messageService.updateUserMessageAndSupersede(atomicSid, owner.id(),
+                atomicTarget.getId(), "原子编辑后", "qwen-plus", List.of());
+        assertEquals("原子编辑后", atomicUpdated.getContent());
+        assertEquals(1, messageService.listRecent(atomicSid, 10).size());
+        assertEquals("原子编辑后", messageService.listRecent(atomicSid, 10).get(0).getContent());
     }
 
     private TestUser register(String username) throws Exception {
