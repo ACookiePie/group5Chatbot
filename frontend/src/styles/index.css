@@ -13,9 +13,32 @@
   --accent: #b75b35;
   --accent-pale: #f8ebe4;
   --danger: #b5473f;
+  --danger-pale: #fbefed;
+  --danger-border: #edcbc7;
   --warning: #a56a1a;
+  --primary-line: #cbe0d6;
+  --accent-soft: #e1b79f;
+  --accent-strong: #d98660;
+  --on-brand: #ffffff;
+  --on-brand-muted: rgba(255, 255, 255, 0.78);
+  --on-brand-subtle: rgba(255, 255, 255, 0.54);
+  --on-brand-strong: rgba(255, 255, 255, 0.9);
+  --on-brand-border: rgba(255, 255, 255, 0.35);
+  --brand-border: rgba(255, 255, 255, 0.32);
+  --auth-visual-bg: #17352d;
+  --auth-overlay: rgba(11, 31, 26, 0.76);
+  --auth-overlay-mobile: rgba(11, 31, 26, 0.7);
   --sidebar: #132d26;
   --sidebar-muted: #a8c0b6;
+  --sidebar-label: #78958a;
+  --sidebar-text: #c8d9d2;
+  --sidebar-icon-muted: #9fb9af;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-faint-border: rgba(255, 255, 255, 0.08);
+  --sidebar-hover: rgba(255, 255, 255, 0.07);
+  --sidebar-active: rgba(255, 255, 255, 0.11);
+  --sidebar-avatar-border: rgba(255, 255, 255, 0.16);
+  --avatar-bg: #2c5d4f;
   --shadow: 0 16px 42px rgba(24, 43, 35, 0.08);
   --font-sans: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   --font-serif: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
@@ -182,6 +205,14 @@ textarea:focus-visible {
   border: 0;
 }
 
+.model-select {
+  width: 220px;
+}
+
+.vision-tag {
+  margin-left: 6px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -246,6 +277,11 @@ textarea:focus-visible {
 
 .el-message-box {
   border-radius: 8px;
+}
+
+.mobile-drawer .el-drawer__body {
+  padding: 0;
+  background: var(--sidebar);
 }
 
 @media (max-width: 900px) {

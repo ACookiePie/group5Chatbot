@@ -128,7 +128,7 @@ async function submit() {
 .auth-heading > p:last-child { margin-top: 9px; color: var(--muted); line-height: 1.7; }
 .form-grid { display: grid; gap: 0 14px; grid-template-columns: 1fr 1fr; }
 .auth-form :deep(.el-form-item) { margin-bottom: 17px; }
-.form-error { margin: -2px 0 14px; padding: 10px 12px; color: var(--danger); background: #fbefed; border: 1px solid #edcbc7; border-radius: 6px; font-size: 13px; }
+.form-error { margin: -2px 0 14px; padding: 10px 12px; color: var(--danger); background: var(--danger-pale); border: 1px solid var(--danger-border); border-radius: 6px; font-size: 13px; }
 .submit-button { width: 100%; min-height: 46px; margin-top: 2px; }
 .auth-switch { margin-top: 20px; color: var(--muted); text-align: center; }
 .auth-switch a { margin-left: 4px; color: var(--primary); font-weight: 700; }

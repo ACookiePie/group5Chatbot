@@ -195,7 +195,7 @@ async function savePassword() {
 .section-icon { display: inline-grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; color: var(--primary); background: var(--primary-pale); border-radius: 6px; font-size: 18px; }
 .panel-heading p { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .account-identity { display: flex; align-items: center; gap: 14px; }
-.avatar-preview { position: relative; display: grid; width: 56px; height: 56px; flex: 0 0 auto; place-items: center; overflow: hidden; color: #fff; background: var(--primary); border-radius: 50%; font-family: var(--font-serif); font-size: 22px; font-weight: 700; }
+.avatar-preview { position: relative; display: grid; width: 56px; height: 56px; flex: 0 0 auto; place-items: center; overflow: hidden; color: var(--on-brand); background: var(--primary); border-radius: 50%; font-family: var(--font-serif); font-size: 22px; font-weight: 700; }
 .avatar-preview img { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .account-identity strong { font-size: 16px; }
 .account-identity p { margin-top: 3px; color: var(--muted); font-size: 12px; }

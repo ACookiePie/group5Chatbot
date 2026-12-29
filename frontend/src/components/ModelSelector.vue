@@ -2,13 +2,13 @@
   <el-select
     :model-value="modelValue"
     :disabled="disabled"
+    class="model-select"
     placeholder="选择模型"
-    style="width: 220px"
     @update:model-value="onChange"
   >
     <el-option v-for="m in models" :key="m.name" :label="m.label || m.name" :value="m.name">
       <span>{{ m.label || m.name }}</span>
-      <el-tag v-if="m.vision" size="small" type="success" style="margin-left: 6px">视觉</el-tag>
+      <el-tag v-if="m.vision" size="small" type="success" class="vision-tag">视觉</el-tag>
     </el-option>
   </el-select>
 </template>
