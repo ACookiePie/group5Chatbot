@@ -4,7 +4,7 @@
 
 规划包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置）与**后台**（用户管理、使用统计、权限管理、会员档案、预约与服务单、库存管理）。AI 能力基于 Spring AI 接入 OpenAI 兼容模型。
 
-> 当前状态（2026-12-29，按 `main` 分支 `bb6ca74` 统计）：6 号公共基础设施与 AI 公共层、1 号认证账户与会员管理、5 号库存管理与管理后台（含前端页面、路由导航、公共布局样式迁移）已合入 `main`；3 号会话管理/预约与服务单仍为 PR #11 待合并；4 号个人中心/知识库/公告已在 PR #30 实现；2 号 AI 对话与助手集成尚未合入。
+当前状态（2026-12-29，按 `main` 分支 `bb6ca74` 统计）：6 号公共基础设施与 AI 公共层（含 403/404 错误页收口）、1 号认证账户与会员管理、3 号会话管理/预约与服务单（PR #11）、5 号库存管理与管理后台（含前端页面、路由导航、公共布局样式迁移）已合入 `main`；4 号个人中心/知识库/公告已在 PR #30 实现；2 号 AI 对话与助手集成尚未合入。
 
 ## 任务进度表
 
@@ -12,9 +12,9 @@
 
 | 成员 | 主责模块 | 当前进度 | 说明 |
 | --- | --- | --- | --- |
-| 6 号 | 公共基础设施 + AI 公共层 | 已合入（主体完成，2 项待补） | 剩余 403/404 错误页收口、公告查询工具 |
+| 6 号 | 公共基础设施 + AI 公共层 | 已完成（1 项待补） | 403/404 错误页收口已提交 `c189f69`；剩余公告查询工具依赖 4 号 |
 | 1 号 | 认证账户 + 会员管理 | 已完成 | 已合入 `main`（PR #10） |
-| 3 号 | 会话管理 + 预约与服务单 | 未完成 | PR #11 待合并（依赖已就绪） |
+| 3 号 | 会话管理 + 预约与服务单 | 已完成 | 已合入 `main`（PR #11） |
 | 4 号 | 个人中心与设置 + 中药知识库 + 公告与知识卡片 | 已实现，待联调 | PR #30 |
 | 5 号 | 管理后台 + 库存管理 | 已完成（主体）；2 项入口待 4 号 | 已合入 `main`（PR #15~#27）；公告/知识库管理入口待 4 号路由 |
 | 2 号 | AI 对话 + 智能助手集成 | 未完成 | 最后集成 1/3/4/5 号工具与接口 |
@@ -31,7 +31,7 @@
 - [x] 工具注册、调用日志与待确认写操作服务（`ToolRegistry`、`ToolCallLogger`、`PendingActionService`）
 - [x] 前端公共请求封装、SSE 解析、Mock、主题 store（`api/request.js`、`api/sse.js`、`mock/`、`stores/theme.js`）
 - [x] 公共组件（模型选择器、公告卡片、知识引用卡片、确认卡片、分页、空态/错误态）
-- [ ] 403/404 错误页收口（当前非管理员访问后台由路由守卫重定向到账户页；`AppLayout` 布局已接入）
+- [x] 403/404 错误页收口（`/403` 与 404 兜底页，非管理员访问后台跳 `/403`
 - [ ] 公告查询工具 `queryAnnouncement`（依赖 4 号公告 Service）
 
 ### 1 号 · 认证账户 + 会员管理
@@ -45,13 +45,13 @@
 
 ### 3 号 · 会话管理 + 预约与服务单
 
-- [ ] 后端：会话 CRUD、标题搜索、重命名、置顶 / 归档、逻辑删除、归属校验、消息历史分页
-- [ ] 后端：预约与服务单 CRUD、筛选分页、状态机与非法流转拦截
-- [ ] 后端：AI 工具 `queryAppointment` 与预约 / 服务单写操作提案
-- [ ] 前端：会话侧栏（分页、搜索、重命名、置顶、归档、删除）
-- [ ] 前端：预约与服务单列表页（筛选、弹窗编辑、状态流转、删除）
+- [x] 后端：会话 CRUD、标题搜索、重命名、置顶 / 归档、逻辑删除、归属校验、消息历史分页
+- [x] 后端：预约与服务单 CRUD、筛选分页、状态机与非法流转拦截
+- [x] 后端：AI 工具 `queryAppointment` 与预约 / 服务单写操作提案
+- [x] 前端：会话侧栏（分页、搜索、重命名、置顶、归档、删除）
+- [x] 前端：预约与服务单列表页（筛选、弹窗编辑、状态流转、删除）
 
-状态：PR #11（`feat/session-appointment`）待合并/rebase，详见 PR 审查意见。
+状态：已通过 PR #11 合入 `main`。
 
 ### 4 号 · 个人中心与设置 + 中药知识库 + 公告与知识卡片
 
@@ -103,7 +103,7 @@
 | 样式门禁 | `node scripts/check-frontend-css.mjs` / `pnpm check:css`；CI `.github/workflows/frontend-css-gate.yml` |
 | Node | `^22.18.0 \|\| >=24.12.0` |
 
-> 当前已用路由：`/login`、`/register`、`/members`、`/account`、`/inventory`、`/admin/users`、`/admin/stats`、`/admin/config`、`/admin/audit`、`/admin/rate-limit`。`/` 管理员跳 `/members`、普通用户跳 `/account`。
+> 当前已用路由：`/login`、`/register`、`/members`、`/account`、`/inventory`、`/appointments`、`/service-orders`、`/admin/users`、`/admin/stats`、`/admin/config`、`/admin/audit`、`/admin/rate-limit`、`/403`。`/` 管理员跳 `/members`、普通用户跳 `/account`；未匹配路径渲染 404 页。
 
 ### 后端 `chatbot/`
 
@@ -142,7 +142,7 @@ group5Chatbot/
 │   └── src/
 │       ├── api/              # request.js、sse.js、auth.js、member.js、inventory.js、admin/*
 │       ├── assets/           # CREDITS.md、auth-herbs.jpg
-│       ├── components/       # 公共组件（6 号）+ AuthShell
+│       ├── components/       # 公共组件（6 号）、SessionSidebar（3 号）、AuthShell
 │       ├── layouts/AppLayout.vue
 │       ├── mock/index.js
 │       ├── router/index.js
@@ -150,8 +150,8 @@ group5Chatbot/
 │       ├── styles/index.css  # 唯一公共样式入口（含 AppLayout 迁入样式）
 │       ├── utils/            # format.js、labels.js
 │       ├── views/
-│       │   ├── auth/ account/ member/
-│       │   ├── biz/InventoryList.vue
+│       │   ├── auth/ account/ member/ error/
+│       │   ├── biz/InventoryList.vue、AppointmentList.vue、ServiceOrderList.vue
 │       │   └── admin/{UserList,Stats,PlatformConfig,AuditLog,RateLimit}.vue
 │       ├── App.vue
 │       └── main.js
@@ -161,7 +161,9 @@ group5Chatbot/
         ├── main/java/edu/hebust/.../chatbot/
         │   ├── admin/        # 5 号：后台用户/统计/平台配置/审计/限流
         │   ├── auth/         # 1 号：认证、JWT、登录日志/限流
+        │   ├── biz/appointment/# 3 号：预约与服务单、AI 工具/Handler
         │   ├── biz/inventory/# 5 号：库存条目、流水、AI 工具/Handler
+        │   ├── chat/session/# 3 号：会话与消息历史
         │   ├── assistant/ member/ upload/ knowledge/ llm/ user/ common/ ...
         │   └── ChatbotApplication.java
         ├── main/resources/
@@ -170,7 +172,7 @@ group5Chatbot/
         └── test/java/        # 集成测试
 ```
 
-> 3 号的 `chat/session/`、`biz/appointment/` 与 4/2 号模块目录（如 4 号 `settings/`、公告/知识库 CRUD，2 号 `chat/dialog/`）待对应 PR 合入后补充。
+> 4 号 `settings/`、公告/知识库 CRUD 与 2 号 `chat/dialog/` 等待对应 PR 合入后补充。
 
 ## 快速开始
 
@@ -220,13 +222,14 @@ pnpm dev          # 默认 http://127.0.0.1:5173，代理 /api、/uploads 到 80
 - 库存管理：库存条目 CRUD、出入库/盘点流水（事务锁行、防负库存）、低库存筛选与标红、流水查询；AI 工具 `queryInventory`、`proposeInventoryFlow`
 - 管理后台：用户启禁用/重置密码/角色、统计概览与每日趋势、平台配置（模型列表/默认模型/注册开关/平台 base_url/平台 API Key 加密脱敏回显）、审计日志查询、限流规则配置
 - 前端：公共请求/SSE/Mock/主题、公共组件、AppLayout 与路由守卫、登录/注册/账户/会员/库存/5 个后台页面、公共样式入口与 CSS 门禁
+- 会话管理、预约与服务单：会话列表/搜索/重命名/置顶归档/逻辑删除、消息历史分页、归属校验；预约与服务单 CRUD 与状态流转；AI 工具 `queryAppointment` 及写操作提案与 Handler（3 号）
+- 错误页收口：`/403` 页、404 兜底路由、非管理员访问后台跳 `/403`（6 号）
 
 ### 规划中（待合入）
 
-- 会话管理、预约与服务单（3 号，PR #11）
 - 个人设置/用量、中药知识库、公告与知识卡片（4 号）
 - AI 对话 SSE、多轮上下文、多模态、工具确认交互（2 号）
-- 公共能力补充：`queryAnnouncement` 工具、403/404 错误页、公告/知识库后台入口
+- 公共能力补充：`queryAnnouncement` 工具、公告/知识库后台入口
 
 ## 协作约定
 
