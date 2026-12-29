@@ -7,6 +7,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.dto.LoginRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.dto.RegisterRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.platform.PlatformConfigService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.dto.ChangePasswordRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.dto.UpdateProfileRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.dto.UserResponse;
@@ -32,6 +33,7 @@ public class AuthService {
     private final JwtTokenService jwtTokenService;
     private final LoginLogService loginLogService;
     private final LoginAttemptService loginAttemptService;
+    private final PlatformConfigService platformConfigService;
 
     private String dummyPasswordHash;
 
@@ -42,6 +44,10 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        String registerEnabled = platformConfigService.getOrDefault("register_enabled", "true").trim();
+        if ("false".equalsIgnoreCase(registerEnabled)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "注册功能已关闭");
+        }
         ensureBcryptCompatible(request.password());
         String username = normalizeUsername(request.username());
         if (userMapper.countByUsernameIncludingDeleted(username) > 0) {
