@@ -97,6 +97,11 @@ public class PendingActionService {
 
     public PendingAction reject(Long id, Long userId) {
         PendingAction action = loadOwned(id, userId);
+        if ("PROPOSED".equals(action.getStatus()) && action.getExpireAt() != null
+                && action.getExpireAt().isBefore(LocalDateTime.now())) {
+            mapper.casStatus(id, "PROPOSED", "EXPIRED");
+            throw new BizException(ErrorCode.ACTION_NOT_FOUND);
+        }
         if (!"PROPOSED".equals(action.getStatus())) {
             throw new BizException(ErrorCode.ACTION_PROCESSED);
         }
