@@ -18,21 +18,21 @@ test('管理员登录、筛选并完成会员档案增删改与手机号复用',
   await expect(page.locator('.form-error')).toContainText('用户名或密码错误')
   await expect(page).toHaveURL(/\/login\?redirect=\/members$/)
 
-  await page.getByPlaceholder('请输入密码').fill('Admin@12345')
+  await page.getByPlaceholder('请输入密码').fill('admin123')
   await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page).toHaveURL(/\/members$/)
   await expect(page.getByRole('heading', { name: '会员档案', level: 1 })).toBeVisible()
   await page.goto('/')
   await expect(page).toHaveURL(/\/members$/)
-  await expect(page.locator('.member-table tbody tr').filter({ hasText: '青禾' })).toHaveCount(1)
+  await expect(page.locator('.member-table tbody tr').filter({ hasText: '张伟' })).toHaveCount(1)
 
-  await page.getByPlaceholder('搜索姓名、手机号、标签或备注').fill('青禾')
+  await page.getByPlaceholder('搜索姓名、手机号、标签或备注').fill('张伟')
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await expect(page.locator('.table-summary')).toContainText('共 1 条')
-  await expect(page.locator('.member-table tbody')).toContainText('青禾')
+  await expect(page.locator('.member-table tbody')).toContainText('张伟')
 
   await page.getByRole('button', { name: '重置', exact: true }).click()
-  await expect(page.locator('.member-table tbody tr').filter({ hasText: '青禾' })).toHaveCount(1)
+  await expect(page.locator('.member-table tbody tr').filter({ hasText: '张伟' })).toHaveCount(1)
 
   await page.getByRole('button', { name: '新建档案', exact: true }).click()
   let dialog = page.locator('.el-dialog').filter({ hasText: '新建会员档案' })
@@ -100,10 +100,10 @@ test('普通用户注册后进入账户设置，不能访问管理员会员页�
 
 test('移动端管理员页面导航可用且无横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await login(page, 'admin', 'Admin@12345')
+  await login(page, 'admin', 'admin123')
   await expect(page).toHaveURL(/\/members$/)
   await expect(page.locator('.mobile-header')).toBeVisible()
-  await expect(page.locator('.member-table tbody tr').filter({ hasText: '青禾' })).toHaveCount(1)
+  await expect(page.locator('.member-table tbody tr').filter({ hasText: '张伟' })).toHaveCount(1)
   const membersDimensions = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,

@@ -36,7 +36,7 @@ class AdminUserIntegrationTest {
 
     @Test
     void adminUserManagementStatusRolePasswordAndAccess() throws Exception {
-        String adminToken = login("admin", "Admin@12345");
+        String adminToken = login("admin", "admin123");
         String userToken = register("target_user1", "Password123", "目标用户");
         long userId = userIdByUsername(adminToken, "target_user1");
 

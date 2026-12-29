@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLogRecord;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLogRecordMapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.ratelimit.RateLimitRule;
@@ -46,7 +47,7 @@ class AdminAuditRateLimitIntegrationTest {
 
     @Test
     void adminAuditLogQueryFiltersAndAccess() throws Exception {
-        String adminToken = login("admin", "Admin@12345");
+        String adminToken = login("admin", "admin123");
         insertAudit("TEST_MOD", "CREATE", "admin", 1, LocalDateTime.now());
         insertAudit("TEST_MOD", "DELETE", "other", 0, LocalDateTime.now().minusDays(2));
 
@@ -75,7 +76,7 @@ class AdminAuditRateLimitIntegrationTest {
 
     @Test
     void adminRateLimitConfigUpdateAndEvictCache() throws Exception {
-        String adminToken = login("admin", "Admin@12345");
+        String adminToken = login("admin", "admin123");
         insertRule("chat:perMinute", 20, 60, 1, "每分钟");
         insertRule("chat:perDay", 200, 86400, 1, "每日");
 
@@ -129,14 +130,25 @@ class AdminAuditRateLimitIntegrationTest {
     }
 
     private void insertRule(String dimension, int limit, int window, int enabled, String description) {
-        RateLimitRule rule = new RateLimitRule();
-        rule.setDimension(dimension);
-        rule.setLimitCount(limit);
-        rule.setWindowSeconds(window);
-        rule.setEnabled(enabled);
-        rule.setDescription(description);
-        rule.setUpdateTime(LocalDateTime.now());
-        rateLimitRuleMapper.insert(rule);
+        RateLimitRule existing = rateLimitRuleMapper.selectOne(new LambdaQueryWrapper<RateLimitRule>()
+                .eq(RateLimitRule::getDimension, dimension));
+        if (existing == null) {
+            RateLimitRule rule = new RateLimitRule();
+            rule.setDimension(dimension);
+            rule.setLimitCount(limit);
+            rule.setWindowSeconds(window);
+            rule.setEnabled(enabled);
+            rule.setDescription(description);
+            rule.setUpdateTime(LocalDateTime.now());
+            rateLimitRuleMapper.insert(rule);
+            return;
+        }
+        existing.setLimitCount(limit);
+        existing.setWindowSeconds(window);
+        existing.setEnabled(enabled);
+        existing.setDescription(description);
+        existing.setUpdateTime(LocalDateTime.now());
+        rateLimitRuleMapper.updateById(existing);
     }
 
     private String register(String username, String password, String nickname) throws Exception {

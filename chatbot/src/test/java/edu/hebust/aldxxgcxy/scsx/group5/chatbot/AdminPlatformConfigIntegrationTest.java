@@ -45,7 +45,7 @@ class AdminPlatformConfigIntegrationTest {
 
     @Test
     void adminPlatformConfigMaskRegisterSwitchAndValidation() throws Exception {
-        String adminToken = login("admin", "Admin@12345");
+        String adminToken = login("admin", "admin123");
 
         mockMvc.perform(get("/api/admin/config")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
