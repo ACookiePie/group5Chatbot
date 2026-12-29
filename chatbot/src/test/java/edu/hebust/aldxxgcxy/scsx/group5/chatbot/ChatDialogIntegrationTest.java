@@ -147,6 +147,10 @@ class ChatDialogIntegrationTest {
         assertEquals("no-cache", sse.response().getHeader("Cache-Control"));
         assertEquals("no", sse.response().getHeader("X-Accel-Buffering"));
         assertEquals(List.of("start", "delta", "delta", "done"), eventNames(sse));
+        Map<String, Object> startEvent = event(sse, "start");
+        Long startUserMessageId = jdbcTemplate.queryForObject(
+                "SELECT id FROM chat_message WHERE session_id = ? AND role = 'user' LIMIT 1", Long.class, sessionId);
+        assertEquals(startUserMessageId, ((Number) startEvent.get("userMessageId")).longValue());
         Map<String, Object> done = event(sse, "done");
         String expected = "今天晴。\n\n" + PromptConstants.DISCLAIMER;
         assertEquals(expected, done.get("content"));

@@ -255,6 +255,7 @@ public class ChatRunService {
         private final AtomicReference<Disposable> subscription = new AtomicReference<>();
         private final StringBuffer buffer = new StringBuffer();
         private volatile ChatMessage assistant;
+        private volatile Long userMessageId;
         private volatile List<KnowledgeHit> hits = List.of();
         private volatile long startNanos = System.nanoTime();
 
@@ -271,13 +272,15 @@ public class ChatRunService {
             try {
                 sessionService.requireActiveOwned(plan.sessionId(), plan.userId());
                 if (plan.mode() == ChatStartPlan.Mode.CHAT) {
-                    messageService.appendUserMessage(plan.sessionId(), plan.userId(), plan.content(),
-                            plan.model(), plan.imageUrls());
+                    ChatMessage userMessage = messageService.appendUserMessage(plan.sessionId(), plan.userId(),
+                            plan.content(), plan.model(), plan.imageUrls());
+                    this.userMessageId = userMessage.getId();
                 } else if (plan.mode() == ChatStartPlan.Mode.REGENERATE) {
                     if (plan.anchorMessageId() == null) {
                         throw new BizException(ErrorCode.BAD_REQUEST, "缺少要重新生成的用户消息");
                     }
                     messageService.supersedeFrom(plan.sessionId(), plan.anchorMessageId());
+                    this.userMessageId = plan.anchorMessageId();
                 } else {
                     throw new BizException(ErrorCode.BAD_REQUEST, "不支持的对话模式");
                 }
@@ -304,6 +307,7 @@ public class ChatRunService {
                 }
                 Map<String, Object> startEvent = new LinkedHashMap<>();
                 startEvent.put("messageId", created.getId());
+                startEvent.put("userMessageId", userMessageId);
                 startEvent.put("sessionId", plan.sessionId());
                 startEvent.put("model", plan.model());
                 sink.send("start", startEvent);
