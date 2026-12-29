@@ -1,100 +1,129 @@
 <template>
   <div class="page">
     <div class="page-header">
-      <h2>服务单管理</h2>
-      <el-button type="primary" @click="openCreate">新增服务单</el-button>
+      <div>
+        <div class="page-kicker">门店业务</div>
+        <h1 class="page-title">服务单管理</h1>
+        <p class="page-description">服务单进行中可修改、完成或取消；完成后仅可删除，终态不可再流转。</p>
+      </div>
+      <div class="inline-actions">
+        <el-button type="primary" :icon="Plus" @click="openCreate">新增服务单</el-button>
+      </div>
     </div>
 
-    <el-form :inline="true" class="filter-bar" @submit.prevent>
-      <el-form-item label="开始日期">
-        <el-date-picker
-          v-model="dateRange"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          clearable
-        />
-      </el-form-item>
-      <el-form-item label="状态">
-        <el-select v-model="filters.status" clearable placeholder="全部状态" style="width: 140px">
-          <el-option v-for="(label, value) in STATUS_LABELS" :key="value" :label="label" :value="value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="会员">
-        <el-input v-model="filters.memberName" placeholder="会员姓名" clearable @keyup.enter="search" />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="search">查询</el-button>
-        <el-button @click="reset">重置</el-button>
-      </el-form-item>
-    </el-form>
+    <section class="panel">
+      <div class="panel-header">
+        <span class="panel-title">服务单列表</span>
+        <span class="field-note">共 {{ total }} 条</span>
+      </div>
+      <div class="panel-body">
+        <el-form :inline="true" class="filter-bar" @submit.prevent>
+          <el-form-item label="开始日期">
+            <el-date-picker
+              v-model="dateRange"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+              clearable
+            />
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="filters.status" class="filter-select-sm" clearable placeholder="全部状态">
+              <el-option v-for="(label, value) in STATUS_LABELS" :key="value" :label="label" :value="value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="会员">
+            <el-input
+              v-model="filters.memberName"
+              class="filter-input"
+              placeholder="会员姓名"
+              clearable
+              @keyup.enter="search"
+            />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :icon="Search" @click="search">查询</el-button>
+            <el-button :icon="Refresh" @click="reset">重置</el-button>
+          </el-form-item>
+        </el-form>
 
-    <div v-if="error" class="state-box">
-      <ErrorState text="服务单列表加载失败" @retry="fetchList" />
-    </div>
-    <template v-else>
-      <el-table v-loading="loading" :data="list" stripe>
-        <el-table-column prop="memberName" label="会员" min-width="100" />
-        <el-table-column prop="project" label="服务项目" min-width="140" show-overflow-tooltip />
-        <el-table-column prop="serverName" label="服务人" min-width="100" />
-        <el-table-column prop="startTime" label="开始时间" min-width="170" />
-        <el-table-column label="状态" width="110">
-          <template #default="{ row }">
-            <el-tag :type="statusTagType(row.status)" effect="plain">
-              {{ STATUS_LABELS[row.status] || row.status }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="materialNote" label="耗材备注" min-width="150" show-overflow-tooltip />
-        <el-table-column label="操作" width="220" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              v-if="row.status === 'IN_PROGRESS'"
-              link
-              type="success"
-              size="small"
-              @click="changeStatus(row, 'DONE', '完成服务单')"
-            >完成</el-button>
-            <el-button
-              v-if="row.status === 'IN_PROGRESS'"
-              link
-              type="warning"
-              size="small"
-              @click="changeStatus(row, 'CANCELLED', '取消服务单')"
-            >取消</el-button>
-            <el-button
-              v-if="row.status === 'IN_PROGRESS'"
-              link
-              type="primary"
-              size="small"
-              @click="openEdit(row)"
-            >编辑</el-button>
-            <el-button
-              v-if="row.status !== 'IN_PROGRESS'"
-              link
-              type="danger"
-              size="small"
-              @click="onDelete(row)"
-            >删除</el-button>
-          </template>
-        </el-table-column>
-        <template #empty>
-          <EmptyState text="暂无服务单" />
+        <ErrorState v-if="error" text="服务单列表加载失败" @retry="fetchList" />
+        <template v-else>
+          <el-table v-loading="loading" :data="list" row-key="id" stripe>
+            <el-table-column prop="memberName" label="会员" min-width="100" />
+            <el-table-column prop="project" label="服务项目" min-width="140" show-overflow-tooltip />
+            <el-table-column prop="serverName" label="服务人" min-width="100" />
+            <el-table-column prop="startTime" label="开始时间" min-width="170" />
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }">
+                <el-tag :type="statusTagType(row.status)" effect="plain">
+                  {{ STATUS_LABELS[row.status] || row.status }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="materialNote" label="耗材备注" min-width="150" show-overflow-tooltip />
+            <el-table-column label="操作" width="220" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  v-if="row.status === 'IN_PROGRESS'"
+                  link
+                  type="success"
+                  size="small"
+                  @click="changeStatus(row, 'DONE', '完成服务单')"
+                >完成</el-button>
+                <el-button
+                  v-if="row.status === 'IN_PROGRESS'"
+                  link
+                  type="warning"
+                  size="small"
+                  @click="changeStatus(row, 'CANCELLED', '取消服务单')"
+                >取消</el-button>
+                <el-button
+                  v-if="row.status === 'IN_PROGRESS'"
+                  link
+                  type="primary"
+                  size="small"
+                  @click="openEdit(row)"
+                >编辑</el-button>
+                <el-button
+                  v-if="row.status !== 'IN_PROGRESS'"
+                  link
+                  type="danger"
+                  size="small"
+                  @click="onDelete(row)"
+                >删除</el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <EmptyState text="暂无服务单" />
+            </template>
+          </el-table>
+          <AppPagination
+            v-if="total > 0"
+            :page="page"
+            :size="size"
+            :total="total"
+            @change="onPageChange"
+          />
         </template>
-      </el-table>
-      <AppPagination :page="page" :size="size" :total="total" @change="onPageChange" />
-    </template>
+      </div>
+    </section>
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑服务单' : '新增服务单'" width="520px" destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
-        <el-form-item label="会员ID" prop="memberId">
-          <el-input-number
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editingId ? '编辑服务单' : '新增服务单'"
+      width="min(520px, calc(100vw - 24px))"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
+        <el-form-item label="会员" prop="memberId">
+          <MemberSelect
             v-model="form.memberId"
-            :min="1"
-            :step="1"
-            :precision="0"
-            placeholder="已存在的会员 ID"
+            :initial-name="form.memberName"
+            :initial-phone-masked="form.memberPhoneMasked"
+            :initial-level="form.memberLevel"
           />
         </el-form-item>
         <el-form-item label="服务项目" prop="project">
@@ -106,10 +135,10 @@
         <el-form-item label="开始时间" prop="startTime">
           <el-date-picker
             v-model="form.startTime"
+            class="full-width"
             type="datetime"
             value-format="YYYY-MM-DD HH:mm:ss"
             placeholder="选择开始时间"
-            style="width: 100%"
           />
         </el-form-item>
         <el-form-item label="耗材备注" prop="materialNote">
@@ -134,9 +163,11 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import AppPagination from '@/components/AppPagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
+import MemberSelect from '@/components/MemberSelect.vue'
 import {
   createServiceOrder,
   deleteServiceOrder,
@@ -161,10 +192,19 @@ const dialogVisible = ref(false)
 const editingId = ref(null)
 const saving = ref(false)
 const formRef = ref(null)
-const form = reactive({ memberId: undefined, project: '', serverName: '', startTime: '', materialNote: '' })
+const form = reactive({
+  memberId: undefined,
+  memberName: '',
+  memberPhoneMasked: '',
+  memberLevel: '',
+  project: '',
+  serverName: '',
+  startTime: '',
+  materialNote: '',
+})
 
 const rules = {
-  memberId: [{ required: true, message: '请填写会员 ID', trigger: 'change' }],
+  memberId: [{ required: true, message: '请选择会员', trigger: 'change' }],
   project: [{ required: true, message: '请填写服务项目', trigger: 'blur' }],
   serverName: [{ required: true, message: '请填写服务人', trigger: 'blur' }],
   startTime: [{ required: true, message: '请选择开始时间', trigger: 'change' }],
@@ -219,6 +259,9 @@ function onPageChange({ page: p, size: s }) {
 
 function resetForm() {
   form.memberId = undefined
+  form.memberName = ''
+  form.memberPhoneMasked = ''
+  form.memberLevel = ''
   form.project = ''
   form.serverName = ''
   form.startTime = ''
@@ -233,7 +276,9 @@ function openCreate() {
 
 function openEdit(row) {
   editingId.value = row.id
+  resetForm()
   form.memberId = row.memberId
+  form.memberName = row.memberName || ''
   form.project = row.project
   form.serverName = row.serverName
   form.startTime = row.startTime
@@ -307,25 +352,3 @@ async function onDelete(row) {
 
 onMounted(fetchList)
 </script>
-
-<style scoped>
-.page {
-  padding: 16px;
-}
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.page-header h2 {
-  margin: 0;
-  font-size: 20px;
-}
-.filter-bar {
-  margin-bottom: 4px;
-}
-.state-box {
-  padding: 24px 0;
-}
-</style>

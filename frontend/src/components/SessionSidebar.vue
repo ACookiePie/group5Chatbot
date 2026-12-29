@@ -1,42 +1,42 @@
 <template>
   <aside class="session-sidebar">
-    <div class="sidebar-header">
+    <div class="session-header">
       <el-button type="primary" :loading="creating" @click="onCreate">新建会话</el-button>
       <el-input v-model="keyword" placeholder="搜索会话标题" clearable />
     </div>
 
-    <el-tabs v-model="activeTab" class="scope-tabs" @tab-change="onTabChange">
+    <el-tabs v-model="activeTab" class="session-tabs" @tab-change="onTabChange">
       <el-tab-pane label="进行中" name="0" />
       <el-tab-pane label="已归档" name="1" />
     </el-tabs>
 
-    <div v-if="error" class="state-box">
+    <div v-if="error" class="session-state">
       <ErrorState text="会话列表加载失败" @retry="fetchList" />
     </div>
-    <div v-else-if="loading && !list.length" class="state-box">
+    <div v-else-if="loading && !list.length" class="session-state">
       <el-skeleton :rows="4" animated />
     </div>
-    <div v-else-if="!list.length" class="state-box">
+    <div v-else-if="!list.length" class="session-state">
       <EmptyState :text="activeTab === '1' ? '暂无归档会话' : '暂无会话，点击上方新建'" />
     </div>
     <ul v-else v-loading="loading" class="session-list">
       <li
         v-for="item in list"
         :key="item.id"
-        :class="['session-item', { active: item.id === activeId }]"
+        :class="['session-item', { 'is-active': item.id === activeId }]"
         @click="emit('select', item)"
       >
-        <div class="item-main">
-          <div class="item-title-row">
+        <div class="session-item-main">
+          <div class="session-item-title-row">
             <el-tag v-if="item.pinned" size="small" type="danger" effect="plain">置顶</el-tag>
-            <span class="item-title" :title="item.title">{{ item.title }}</span>
+            <span class="session-item-title" :title="item.title">{{ item.title }}</span>
           </div>
-          <div class="item-meta">
+          <div class="session-item-meta">
             <span>{{ item.model || '默认模型' }}</span>
             <span>{{ item.updateTime }}</span>
           </div>
         </div>
-        <div class="item-actions" @click.stop>
+        <div class="session-item-actions" @click.stop>
           <el-button link type="primary" size="small" @click="onRename(item)">重命名</el-button>
           <el-button link type="primary" size="small" @click="onTogglePin(item)">
             {{ item.pinned ? '取消置顶' : '置顶' }}
@@ -199,74 +199,3 @@ onMounted(fetchList)
 
 defineExpose({ refresh: fetchList })
 </script>
-
-<style scoped>
-.session-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 320px;
-  padding: 12px;
-  border-right: 1px solid var(--el-border-color);
-  box-sizing: border-box;
-}
-.sidebar-header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.scope-tabs {
-  margin-top: -4px;
-}
-.state-box {
-  padding: 8px 0;
-}
-.session-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 80px;
-}
-.session-item {
-  padding: 10px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s;
-}
-.session-item:hover {
-  border-color: var(--el-color-primary-light-5);
-}
-.session-item.active {
-  border-color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
-}
-.item-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.item-title {
-  flex: 1;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.item-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-.item-actions {
-  display: flex;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-</style>

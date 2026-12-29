@@ -15,6 +15,17 @@ const mockServiceOrders = [
   { id: 2, memberId: 5, memberName: '陈静', project: '头部按摩', serverName: '王药师', startTime: '2026-12-28 15:00:00', status: 'DONE', materialNote: '' },
 ]
 
+const mockMemberOptions = [
+  { id: 1, name: '张伟', phoneMasked: '138****0001', level: '金卡' },
+  { id: 2, name: '李娜', phoneMasked: '138****0002', level: '银卡' },
+  { id: 5, name: '陈静', phoneMasked: '138****0005', level: '银卡' },
+]
+
+function filterMemberOptions(config) {
+  const keyword = ((config.params || {}).keyword || '').trim()
+  return mockMemberOptions.filter((item) => !keyword || item.name.includes(keyword) || item.phoneMasked.includes(keyword))
+}
+
 function paged(list, config) {
   const params = config.params || {}
   const page = Number(params.page || 1)
@@ -98,6 +109,7 @@ const routes = {
     createTime: '2026-12-29 10:00:00',
     updateTime: '2026-12-29 10:00:00',
   }),
+  'GET /api/members/options': filterMemberOptions,
   'GET /api/appointments': filterRows(mockAppointments),
   'GET /api/service-orders': filterRows(mockServiceOrders),
 }
