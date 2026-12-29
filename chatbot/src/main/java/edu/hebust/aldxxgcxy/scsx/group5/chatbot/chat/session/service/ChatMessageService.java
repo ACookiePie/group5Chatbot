@@ -9,6 +9,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.mapper.ChatMessageM
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageQuery;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageResult;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -30,16 +31,24 @@ public class ChatMessageService {
     private final ChatSessionService sessionService;
 
     /**
-     * 消息历史分页：按消息 id 倒序返回，前端渲染时再正序展示。
+     * 消息历史分页：按消息 id 倒序返回，前端渲染时再正序展示；默认过滤已被替换（superseded）的旧消息。
      */
     public PageResult<MessageResponse> listHistory(Long sessionId, Long userId, long page, long size) {
+        return listHistory(sessionId, userId, page, size, false);
+    }
+
+    public PageResult<MessageResponse> listHistory(Long sessionId, Long userId, long page, long size,
+                                                   boolean includeSuperseded) {
         sessionService.requireOwned(sessionId, userId);
-        long p = ChatSessionService.normalizePage(page);
-        long s = ChatSessionService.normalizeSize(size);
-        IPage<ChatMessage> result = messageMapper.selectPage(new Page<>(p, s),
-                new LambdaQueryWrapper<ChatMessage>()
-                        .eq(ChatMessage::getSessionId, sessionId)
-                        .orderByDesc(ChatMessage::getId));
+        long p = PageQuery.normalizePage(page);
+        long s = PageQuery.normalizeSize(size);
+        LambdaQueryWrapper<ChatMessage> wrapper = new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getSessionId, sessionId);
+        if (!includeSuperseded) {
+            wrapper.ne(ChatMessage::getStatus, "superseded");
+        }
+        wrapper.orderByDesc(ChatMessage::getId);
+        IPage<ChatMessage> result = messageMapper.selectPage(new Page<>(p, s), wrapper);
         List<MessageResponse> list = result.getRecords().stream().map(MessageResponse::from).toList();
         return PageResult.of(list, result.getTotal(), p, s);
     }
@@ -62,6 +71,8 @@ public class ChatMessageService {
     @Transactional(rollbackFor = Exception.class)
     public ChatMessage appendUserMessage(Long sessionId, Long userId, String content, String model,
                                          List<String> imageUrls) {
+        sessionService.requireActiveOwned(sessionId, userId);
+        sessionService.lockForUpdate(sessionId);
         LocalDateTime now = LocalDateTime.now();
         ChatMessage msg = new ChatMessage();
         msg.setSessionId(sessionId);
@@ -87,6 +98,8 @@ public class ChatMessageService {
      */
     @Transactional(rollbackFor = Exception.class)
     public ChatMessage appendAssistantMessage(Long sessionId, Long userId, String model) {
+        sessionService.requireActiveOwned(sessionId, userId);
+        sessionService.lockForUpdate(sessionId);
         LocalDateTime now = LocalDateTime.now();
         ChatMessage msg = new ChatMessage();
         msg.setSessionId(sessionId);
@@ -106,9 +119,10 @@ public class ChatMessageService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public ChatMessage updateAssistantMessage(Long messageId, String content, String status, String errorMsg,
-                                              Integer promptTokens, Integer completionTokens,
-                                              List<Map<String, Object>> references) {
+    public ChatMessage updateAssistantMessage(Long sessionId, Long userId, Long messageId, String content,
+                                              String status, String errorMsg, Integer promptTokens,
+                                              Integer completionTokens, List<Map<String, Object>> references) {
+        sessionService.requireOwned(sessionId, userId);
         if (messageId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "messageId 不能为空");
         }
@@ -117,8 +131,11 @@ public class ChatMessageService {
             throw new BizException(ErrorCode.BAD_REQUEST, "非法消息状态: " + finalStatus);
         }
         ChatMessage existing = messageMapper.selectById(messageId);
-        if (existing == null) {
+        if (existing == null || !sessionId.equals(existing.getSessionId()) || !userId.equals(existing.getUserId())) {
             throw new BizException(ErrorCode.NOT_FOUND, "消息不存在");
+        }
+        if (!"assistant".equals(existing.getRole())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "只能更新助手消息");
         }
         ChatMessage upd = new ChatMessage();
         upd.setId(messageId);
@@ -150,6 +167,10 @@ public class ChatMessageService {
     public int supersedeFrom(Long sessionId, Long afterMessageId) {
         if (sessionId == null || afterMessageId == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "sessionId 与 messageId 不能为空");
+        }
+        ChatMessage anchor = messageMapper.selectById(afterMessageId);
+        if (anchor == null || !sessionId.equals(anchor.getSessionId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "消息不存在或不属于该会话");
         }
         ChatMessage upd = new ChatMessage();
         upd.setStatus("superseded");

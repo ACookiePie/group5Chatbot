@@ -1,7 +1,7 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto;
 
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.entity.Appointment;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.support.TimeSupport;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TimeSupport;
 import lombok.Data;
 
 @Data

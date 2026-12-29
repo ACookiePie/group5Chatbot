@@ -5,15 +5,18 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.AppointmentRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.AppointmentResponse;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.MemberBrief;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.entity.Appointment;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.mapper.AppointmentMapper;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.support.TimeSupport;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.service.ChatSessionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TextSupport;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TimeSupport;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.LikeEscape;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageQuery;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageResult;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.MemberBrief;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.service.MemberService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -43,12 +46,12 @@ public class AppointmentService {
             STATUS_CANCELLED, Set.of());
 
     private final AppointmentMapper appointmentMapper;
-    private final MemberLookupService memberLookupService;
+    private final MemberService memberService;
 
     public PageResult<AppointmentResponse> search(LocalDate dateStart, LocalDate dateEnd, String status,
                                                   Long memberId, String memberName, long page, long size) {
-        long p = ChatSessionService.normalizePage(page);
-        long s = ChatSessionService.normalizeSize(size);
+        long p = PageQuery.normalizePage(page);
+        long s = PageQuery.normalizeSize(size);
         if (dateStart != null && dateEnd != null && dateStart.isAfter(dateEnd)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "开始日期不能晚于结束日期");
         }
@@ -66,7 +69,8 @@ public class AppointmentService {
             wrapper.eq(Appointment::getMemberId, memberId);
         }
         if (memberName != null && !memberName.isBlank()) {
-            wrapper.like(Appointment::getMemberName, ChatSessionService.escapeLike(memberName.trim()));
+            wrapper.apply("member_name LIKE CONCAT('%', {0}, '%') " + LikeEscape.ESCAPE_SQL,
+                    LikeEscape.escape(memberName.trim()));
         }
         wrapper.orderByDesc(Appointment::getAppointTime).orderByDesc(Appointment::getId);
         IPage<Appointment> result = appointmentMapper.selectPage(new Page<>(p, s), wrapper);
@@ -92,18 +96,18 @@ public class AppointmentService {
         if (request == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         }
-        MemberBrief member = memberLookupService.requireMember(request.getMemberId());
-        String project = requireText(request.getProject(), "预约项目", 100);
+        MemberBrief member = memberService.requireBrief(request.getMemberId());
+        String project = TextSupport.requireText(request.getProject(), "预约项目", 100);
         LocalDateTime appointTime = TimeSupport.parseDateTime(request.getAppointTime(), "预约时间");
         if (!appointTime.isAfter(LocalDateTime.now())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "预约时间不能早于当前时间");
         }
-        String remark = normalizeRemark(request.getRemark());
+        String remark = TextSupport.optionalText(request.getRemark(), "备注", 500);
         LocalDateTime now = LocalDateTime.now();
 
         Appointment appointment = new Appointment();
-        appointment.setMemberId(member.getId());
-        appointment.setMemberName(member.getName());
+        appointment.setMemberId(member.id());
+        appointment.setMemberName(member.name());
         appointment.setProject(project);
         appointment.setAppointTime(appointTime);
         appointment.setStatus(STATUS_PENDING);
@@ -125,18 +129,18 @@ public class AppointmentService {
         if (request == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         }
-        MemberBrief member = memberLookupService.requireMember(request.getMemberId());
-        String project = requireText(request.getProject(), "预约项目", 100);
+        MemberBrief member = memberService.requireBrief(request.getMemberId());
+        String project = TextSupport.requireText(request.getProject(), "预约项目", 100);
         LocalDateTime appointTime = TimeSupport.parseDateTime(request.getAppointTime(), "预约时间");
         if (!appointTime.equals(existing.getAppointTime()) && !appointTime.isAfter(LocalDateTime.now())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "预约时间不能早于当前时间");
         }
-        String remark = normalizeRemark(request.getRemark());
+        String remark = TextSupport.optionalText(request.getRemark(), "备注", 500);
 
         Appointment upd = new Appointment();
         upd.setId(id);
-        upd.setMemberId(member.getId());
-        upd.setMemberName(member.getName());
+        upd.setMemberId(member.id());
+        upd.setMemberName(member.name());
         upd.setProject(project);
         upd.setAppointTime(appointTime);
         upd.setRemark(remark);
@@ -151,11 +155,10 @@ public class AppointmentService {
         Appointment existing = require(id);
         String target = normalizeStatus(targetStatus);
         assertTransition(existing.getStatus(), target);
-        Appointment upd = new Appointment();
-        upd.setId(id);
-        upd.setStatus(target);
-        upd.setUpdateTime(LocalDateTime.now());
-        appointmentMapper.updateById(upd);
+        int changed = appointmentMapper.updateStatusIfCurrent(id, existing.getStatus(), target, LocalDateTime.now());
+        if (changed == 0) {
+            throw new BizException(ErrorCode.STATE_ERROR, "预约状态已变化，请刷新后重试");
+        }
         return AppointmentResponse.from(require(id));
     }
 
@@ -190,24 +193,5 @@ public class AppointmentService {
             throw new BizException(ErrorCode.BAD_REQUEST, "非法预约状态: " + raw);
         }
         return status;
-    }
-
-    private static String requireText(String raw, String label, int maxLength) {
-        if (raw == null || raw.isBlank()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, label + "不能为空");
-        }
-        String value = raw.trim();
-        if (value.length() > maxLength) {
-            throw new BizException(ErrorCode.BAD_REQUEST, label + "不能超过 " + maxLength + " 字");
-        }
-        return value;
-    }
-
-    private static String normalizeRemark(String raw) {
-        String remark = raw == null ? "" : raw.trim();
-        if (remark.length() > 500) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "备注不能超过 500 字");
-        }
-        return remark;
     }
 }

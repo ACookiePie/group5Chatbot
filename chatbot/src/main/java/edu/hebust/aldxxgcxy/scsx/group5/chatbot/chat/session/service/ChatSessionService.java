@@ -11,6 +11,8 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.mapper.ChatSessionM
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.LikeEscape;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageQuery;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageResult;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -28,8 +30,8 @@ public class ChatSessionService {
     private final ChatSessionMapper sessionMapper;
 
     public PageResult<SessionResponse> list(Long userId, String keyword, Integer archived, long page, long size) {
-        long p = normalizePage(page);
-        long s = normalizeSize(size);
+        long p = PageQuery.normalizePage(page);
+        long s = PageQuery.normalizeSize(size);
         int archivedFlag = archived == null ? 0 : archived;
         if (archivedFlag != 0 && archivedFlag != 1) {
             throw new BizException(ErrorCode.BAD_REQUEST, "archived 只能为 0 或 1");
@@ -38,7 +40,8 @@ public class ChatSessionService {
                 .eq(ChatSession::getUserId, userId)
                 .eq(ChatSession::getArchived, archivedFlag);
         if (keyword != null && !keyword.isBlank()) {
-            wrapper.like(ChatSession::getTitle, escapeLike(keyword.trim()));
+            wrapper.apply("title LIKE CONCAT('%', {0}, '%') " + LikeEscape.ESCAPE_SQL,
+                    LikeEscape.escape(keyword.trim()));
         }
         wrapper.orderByDesc(ChatSession::getPinned)
                 .orderByDesc(ChatSession::getUpdateTime)
@@ -75,6 +78,13 @@ public class ChatSessionService {
             throw new BizException(ErrorCode.STATE_ERROR, "会话已归档，不能继续对话");
         }
         return session;
+    }
+
+    /**
+     * 在当前事务内锁定会话行，用于串行化同一会话的消息序号分配。
+     */
+    public void lockForUpdate(Long sessionId) {
+        sessionMapper.lockById(sessionId);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -197,21 +207,6 @@ public class ChatSessionService {
         sessionMapper.updateById(upd);
     }
 
-    public static long normalizePage(long page) {
-        return page < 1 ? 1 : page;
-    }
-
-    public static long normalizeSize(long size) {
-        if (size < 1) {
-            return 20;
-        }
-        return Math.min(size, 100);
-    }
-
-    public static String escapeLike(String keyword) {
-        return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-    }
-
     private String normalizeTitle(String raw, String fallback) {
         if (raw == null || raw.isBlank()) {
             if (fallback != null) {
@@ -221,7 +216,7 @@ public class ChatSessionService {
         }
         String title = raw.trim();
         if (title.length() > MAX_TITLE_LENGTH) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "标题长度不能超过 50 字");
+            throw new BizException(ErrorCode.BAD_REQUEST, "标题长度不能超过 " + MAX_TITLE_LENGTH + " 字");
         }
         return title;
     }

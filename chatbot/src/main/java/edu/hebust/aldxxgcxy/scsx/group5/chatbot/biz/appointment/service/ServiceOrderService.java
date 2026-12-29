@@ -3,17 +3,19 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.MemberBrief;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.ServiceOrderRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.ServiceOrderResponse;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.entity.ServiceOrder;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.mapper.ServiceOrderMapper;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.support.TimeSupport;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.service.ChatSessionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TextSupport;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TimeSupport;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageQuery;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageResult;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.MemberBrief;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.service.MemberService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -41,12 +43,12 @@ public class ServiceOrderService {
             STATUS_CANCELLED, Set.of());
 
     private final ServiceOrderMapper serviceOrderMapper;
-    private final MemberLookupService memberLookupService;
+    private final MemberService memberService;
 
     public PageResult<ServiceOrderResponse> search(LocalDate dateStart, LocalDate dateEnd, String status,
                                                    Long memberId, String memberName, long page, long size) {
-        long p = ChatSessionService.normalizePage(page);
-        long s = ChatSessionService.normalizeSize(size);
+        long p = PageQuery.normalizePage(page);
+        long s = PageQuery.normalizeSize(size);
         if (dateStart != null && dateEnd != null && dateStart.isAfter(dateEnd)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "开始日期不能晚于结束日期");
         }
@@ -64,7 +66,7 @@ public class ServiceOrderService {
             wrapper.eq(ServiceOrder::getMemberId, memberId);
         }
         if (memberName != null && !memberName.isBlank()) {
-            List<Long> ids = memberLookupService.findIdsByNameLike(memberName);
+            List<Long> ids = memberService.findIdsByNameLike(memberName);
             if (ids.isEmpty()) {
                 return PageResult.of(List.of(), 0, p, s);
             }
@@ -73,7 +75,7 @@ public class ServiceOrderService {
         wrapper.orderByDesc(ServiceOrder::getStartTime).orderByDesc(ServiceOrder::getId);
         IPage<ServiceOrder> result = serviceOrderMapper.selectPage(new Page<>(p, s), wrapper);
         List<Long> memberIds = result.getRecords().stream().map(ServiceOrder::getMemberId).toList();
-        Map<Long, String> names = memberLookupService.namesByIds(memberIds);
+        Map<Long, String> names = memberService.namesByIds(memberIds);
         List<ServiceOrderResponse> list = result.getRecords().stream()
                 .map(order -> ServiceOrderResponse.from(order, names.get(order.getMemberId())))
                 .toList();
@@ -82,7 +84,7 @@ public class ServiceOrderService {
 
     public ServiceOrderResponse get(Long id) {
         ServiceOrder order = require(id);
-        String memberName = memberLookupService.namesByIds(List.of(order.getMemberId())).get(order.getMemberId());
+        String memberName = requireMemberName(order.getMemberId());
         return ServiceOrderResponse.from(order, memberName);
     }
 
@@ -100,15 +102,15 @@ public class ServiceOrderService {
         if (request == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         }
-        MemberBrief member = memberLookupService.requireMember(request.getMemberId());
-        String project = requireText(request.getProject(), "服务项目", 100);
-        String serverName = requireText(request.getServerName(), "服务人", 50);
+        MemberBrief member = memberService.requireBrief(request.getMemberId());
+        String project = TextSupport.requireText(request.getProject(), "服务项目", 100);
+        String serverName = TextSupport.requireText(request.getServerName(), "服务人", 50);
         LocalDateTime startTime = TimeSupport.parseDateTime(request.getStartTime(), "开始时间");
-        String materialNote = normalizeNote(request.getMaterialNote());
+        String materialNote = TextSupport.optionalText(request.getMaterialNote(), "耗材备注", 500);
         LocalDateTime now = LocalDateTime.now();
 
         ServiceOrder order = new ServiceOrder();
-        order.setMemberId(member.getId());
+        order.setMemberId(member.id());
         order.setProject(project);
         order.setServerName(serverName);
         order.setStartTime(startTime);
@@ -118,7 +120,7 @@ public class ServiceOrderService {
         order.setCreateTime(now);
         order.setUpdateTime(now);
         serviceOrderMapper.insert(order);
-        return ServiceOrderResponse.from(order, member.getName());
+        return ServiceOrderResponse.from(order, member.name());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -131,22 +133,22 @@ public class ServiceOrderService {
         if (request == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "请求体不能为空");
         }
-        MemberBrief member = memberLookupService.requireMember(request.getMemberId());
-        String project = requireText(request.getProject(), "服务项目", 100);
-        String serverName = requireText(request.getServerName(), "服务人", 50);
+        MemberBrief member = memberService.requireBrief(request.getMemberId());
+        String project = TextSupport.requireText(request.getProject(), "服务项目", 100);
+        String serverName = TextSupport.requireText(request.getServerName(), "服务人", 50);
         LocalDateTime startTime = TimeSupport.parseDateTime(request.getStartTime(), "开始时间");
-        String materialNote = normalizeNote(request.getMaterialNote());
+        String materialNote = TextSupport.optionalText(request.getMaterialNote(), "耗材备注", 500);
 
         ServiceOrder upd = new ServiceOrder();
         upd.setId(id);
-        upd.setMemberId(member.getId());
+        upd.setMemberId(member.id());
         upd.setProject(project);
         upd.setServerName(serverName);
         upd.setStartTime(startTime);
         upd.setMaterialNote(materialNote);
         upd.setUpdateTime(LocalDateTime.now());
         serviceOrderMapper.updateById(upd);
-        return ServiceOrderResponse.from(require(id), member.getName());
+        return ServiceOrderResponse.from(require(id), member.name());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -155,12 +157,11 @@ public class ServiceOrderService {
         ServiceOrder existing = require(id);
         String target = normalizeStatus(targetStatus);
         assertTransition(existing.getStatus(), target);
-        ServiceOrder upd = new ServiceOrder();
-        upd.setId(id);
-        upd.setStatus(target);
-        upd.setUpdateTime(LocalDateTime.now());
-        serviceOrderMapper.updateById(upd);
-        String memberName = memberLookupService.namesByIds(List.of(existing.getMemberId())).get(existing.getMemberId());
+        int changed = serviceOrderMapper.updateStatusIfCurrent(id, existing.getStatus(), target, LocalDateTime.now());
+        if (changed == 0) {
+            throw new BizException(ErrorCode.STATE_ERROR, "服务单状态已变化，请刷新后重试");
+        }
+        String memberName = requireMemberName(existing.getMemberId());
         return ServiceOrderResponse.from(require(id), memberName);
     }
 
@@ -197,22 +198,7 @@ public class ServiceOrderService {
         return status;
     }
 
-    private static String requireText(String raw, String label, int maxLength) {
-        if (raw == null || raw.isBlank()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, label + "不能为空");
-        }
-        String value = raw.trim();
-        if (value.length() > maxLength) {
-            throw new BizException(ErrorCode.BAD_REQUEST, label + "不能超过 " + maxLength + " 字");
-        }
-        return value;
-    }
-
-    private static String normalizeNote(String raw) {
-        String note = raw == null ? "" : raw.trim();
-        if (note.length() > 500) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "耗材备注不能超过 500 字");
-        }
-        return note;
+    private String requireMemberName(Long memberId) {
+        return memberService.namesByIds(List.of(memberId)).getOrDefault(memberId, "");
     }
 }

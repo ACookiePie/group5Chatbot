@@ -80,7 +80,8 @@ public class ChatSessionController {
             @CurrentUser LoginUser user,
             @PathVariable Long id,
             @RequestParam(defaultValue = "1") long page,
-            @RequestParam(defaultValue = "20") long size) {
-        return R.ok(messageService.listHistory(id, user.userId(), page, size));
+            @RequestParam(defaultValue = "20") long size,
+            @RequestParam(defaultValue = "false") boolean includeSuperseded) {
+        return R.ok(messageService.listHistory(id, user.userId(), page, size, includeSuperseded));
     }
 }

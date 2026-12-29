@@ -5,17 +5,18 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingAction;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingActionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.ToolRegistry;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.AppointmentResponse;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.MemberBrief;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.payload.CreateAppointmentPayload;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.payload.UpdateAppointmentStatusPayload;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.entity.Appointment;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.service.AppointmentService;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.service.MemberLookupService;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.support.TimeSupport;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TextSupport;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TimeSupport;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageResult;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.MemberBrief;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.service.MemberService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
@@ -33,7 +34,7 @@ import org.springframework.ai.tool.annotation.ToolParam;
 public class AppointmentQueryTool {
 
     private final AppointmentService appointmentService;
-    private final MemberLookupService memberLookupService;
+    private final MemberService memberService;
     private final PendingActionService pendingActionService;
 
     @Tool(name = "queryAppointment",
@@ -76,36 +77,35 @@ public class AppointmentQueryTool {
 
     @Tool(name = "proposeCreateAppointment",
             description = "生成新增预约的待确认提案，不直接写库，需用户确认后才创建预约。"
-                    + "参数：会员姓名（必须已存在于会员档案）、预约项目、预约时间（yyyy-MM-dd HH:mm:ss，需晚于当前时间）、备注（可为空）。"
+                    + "会员优先传 memberId；没有 memberId 时可传唯一匹配的 memberName（同名会员会返回候选，需让用户确认后改传 memberId）。"
+                    + "预约时间支持 yyyy-MM-dd HH:mm:ss 或 ISO 本地时间 yyyy-MM-ddTHH:mm:ss（不接受时区后缀），需晚于当前时间。"
                     + "返回 actionId 与状态 PROPOSED。")
     public String proposeCreateAppointment(
-            @ToolParam(description = "会员姓名，例如 李明") String memberName,
+            @ToolParam(description = "会员 id，可为空；与 memberName 至少提供一个，优先使用") Long memberId,
+            @ToolParam(description = "会员姓名，例如 李明；memberId 为空时必填且需唯一匹配") String memberName,
             @ToolParam(description = "预约项目，例如 艾灸调理") String project,
-            @ToolParam(description = "预约时间 yyyy-MM-dd HH:mm:ss") String appointTime,
+            @ToolParam(description = "预约时间 yyyy-MM-dd HH:mm:ss 或 yyyy-MM-ddTHH:mm:ss（不带时区）") String appointTime,
             @ToolParam(description = "备注，可为空") String remark,
             ToolContext toolContext) {
         Long userId = ToolContextSupport.requireUserId(toolContext);
-        MemberBrief member = memberLookupService.requireUniqueByName(memberName);
-        String projectText = requireText(project, "预约项目", 100);
+        MemberBrief member = ToolContextSupport.requireMember(memberService, memberId, memberName);
+        String projectText = TextSupport.requireText(project, "预约项目", 100);
         LocalDateTime time = TimeSupport.parseDateTime(appointTime, "预约时间");
         if (!time.isAfter(LocalDateTime.now())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "预约时间不能早于当前时间");
         }
-        String remarkText = remark == null ? "" : remark.trim();
-        if (remarkText.length() > 500) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "备注不能超过 500 字");
-        }
+        String remarkText = TextSupport.optionalText(remark, "备注", 500);
         String formattedTime = TimeSupport.formatDateTime(time);
 
         CreateAppointmentPayload payload = new CreateAppointmentPayload();
-        payload.setMemberId(member.getId());
-        payload.setMemberName(member.getName());
+        payload.setMemberId(member.id());
+        payload.setMemberName(member.name());
         payload.setProject(projectText);
         payload.setAppointTime(formattedTime);
         payload.setRemark(remarkText);
 
         List<Map<String, String>> preview = new ArrayList<>();
-        preview.add(field("会员", member.getName()));
+        preview.add(field("会员", member.name()));
         preview.add(field("预约项目", projectText));
         preview.add(field("预约时间", formattedTime));
         preview.add(field("备注", remarkText.isEmpty() ? "无" : remarkText));
@@ -167,17 +167,6 @@ public class AppointmentQueryTool {
         } catch (DateTimeParseException e) {
             throw new BizException(ErrorCode.BAD_REQUEST, label + "格式应为 yyyy-MM-dd");
         }
-    }
-
-    private static String requireText(String raw, String label, int maxLength) {
-        if (raw == null || raw.isBlank()) {
-            throw new BizException(ErrorCode.BAD_REQUEST, label + "不能为空");
-        }
-        String value = raw.trim();
-        if (value.length() > maxLength) {
-            throw new BizException(ErrorCode.BAD_REQUEST, label + "不能超过 " + maxLength + " 字");
-        }
-        return value;
     }
 
     private static Map<String, String> field(String label, String value) {
