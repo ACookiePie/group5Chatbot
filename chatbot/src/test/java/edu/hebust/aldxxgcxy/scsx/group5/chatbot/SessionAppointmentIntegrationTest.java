@@ -691,6 +691,63 @@ class SessionAppointmentIntegrationTest {
                 TimeSupport.parseDateTime("2027-01-02T03:04:05", "时间"));
     }
 
+    @Test
+    void updateUserMessageOwnershipAndState() throws Exception {
+        TestUser owner = register("edit_owner");
+        TestUser other = register("edit_other");
+        MvcResult created = mockMvc.perform(post("/api/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long sid = ((Number) data(created).get("id")).longValue();
+        ChatMessage first = messageService.appendUserMessage(sid, owner.id(), "首条消息", "qwen-plus", null);
+        ChatMessage target = messageService.appendUserMessage(sid, owner.id(), "原问题", "qwen-plus", List.of("/uploads/a.png"));
+        ChatMessage assistant = messageService.appendAssistantMessage(sid, owner.id(), "qwen-plus");
+
+        ChatMessage updated = messageService.updateUserMessage(sid, owner.id(), target.getId(),
+                "修改后的问题", "deepseek-chat", List.of("/uploads/b.png", "/uploads/c.png"));
+        assertEquals("修改后的问题", updated.getContent());
+        assertEquals("deepseek-chat", updated.getModel());
+        assertTrue(updated.getImageUrls().contains("/uploads/b.png"));
+        assertTrue(updated.getImageUrls().contains("/uploads/c.png"));
+        assertEquals("首条消息", messageService.listRecent(sid, 10).get(0).getContent());
+        assertEquals("修改后的问题", messageService.listRecent(sid, 10).get(1).getContent());
+
+        BizException otherOwner = assertThrows(BizException.class,
+                () -> messageService.updateUserMessage(sid, other.id(), target.getId(), "越权", "qwen-plus", null));
+        assertEquals(ErrorCode.ACCESS_DENIED, otherOwner.getErrorCode());
+        BizException notUser = assertThrows(BizException.class,
+                () -> messageService.updateUserMessage(sid, owner.id(), assistant.getId(), "改助手", "qwen-plus", null));
+        assertEquals(ErrorCode.BAD_REQUEST, notUser.getErrorCode());
+        BizException nullId = assertThrows(BizException.class,
+                () -> messageService.updateUserMessage(sid, owner.id(), null, "空 ID", "qwen-plus", null));
+        assertEquals(ErrorCode.BAD_REQUEST, nullId.getErrorCode());
+
+        assertTrue(messageService.supersedeFrom(sid, first.getId()) >= 1);
+        BizException superseded = assertThrows(BizException.class,
+                () -> messageService.updateUserMessage(sid, owner.id(), target.getId(), "再改", "qwen-plus", null));
+        assertEquals(ErrorCode.STATE_ERROR, superseded.getErrorCode());
+
+        MvcResult archivedCreated = mockMvc.perform(post("/api/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long archivedSid = ((Number) data(archivedCreated).get("id")).longValue();
+        ChatMessage archivedMsg = messageService.appendUserMessage(archivedSid, owner.id(), "归档前消息", "qwen-plus", null);
+        mockMvc.perform(put("/api/sessions/" + archivedSid)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJson(Map.of("archived", 1))))
+                .andExpect(status().isOk());
+        BizException archived = assertThrows(BizException.class,
+                () -> messageService.updateUserMessage(archivedSid, owner.id(), archivedMsg.getId(), "归档编辑", "qwen-plus", null));
+        assertEquals(ErrorCode.STATE_ERROR, archived.getErrorCode());
+    }
+
     private TestUser register(String username) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -161,6 +161,39 @@ public class ChatMessageService {
     }
 
     /**
+     * 编辑重发前更新用户消息内容/模型/图片；消息必须属于当前用户的未归档会话。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage updateUserMessage(Long sessionId, Long userId, Long messageId, String content,
+                                         String model, List<String> imageUrls) {
+        sessionService.requireActiveOwned(sessionId, userId);
+        sessionService.lockForUpdate(sessionId);
+        if (messageId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "messageId 不能为空");
+        }
+        ChatMessage existing = messageMapper.selectById(messageId);
+        if (existing == null || !sessionId.equals(existing.getSessionId()) || !userId.equals(existing.getUserId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "消息不存在");
+        }
+        if (!"user".equals(existing.getRole())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "只能更新用户消息");
+        }
+        if ("superseded".equals(existing.getStatus())) {
+            throw new BizException(ErrorCode.STATE_ERROR, "消息已被替换，不能编辑");
+        }
+        ChatMessage upd = new ChatMessage();
+        upd.setId(messageId);
+        upd.setContent(content == null ? "" : content);
+        if (model != null) {
+            upd.setModel(model.trim());
+        }
+        upd.setImageUrls(imageUrls == null || imageUrls.isEmpty() ? null : JsonUtil.toJson(imageUrls));
+        upd.setUpdateTime(LocalDateTime.now());
+        messageMapper.updateById(upd);
+        return messageMapper.selectById(messageId);
+    }
+
+    /**
      * 编辑重发 / 重新生成时把指定消息之后的消息标记为 superseded。
      */
     @Transactional(rollbackFor = Exception.class)
