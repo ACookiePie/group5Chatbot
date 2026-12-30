@@ -194,9 +194,11 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 - AI 写提案工具（均仅管理员上下文可调用，不直接写库）：
   - `proposeCreateMember`：参数为 `name`、`phone`、`gender`、`age`、`level`、`tags[]`、`remark`，生成 `actionType=CREATE_MEMBER` 的待确认操作。
   - `proposeUpdateMemberRemark`：参数为 `memberId`、`remark`，生成 `actionType=UPDATE_MEMBER_REMARK` 的待确认操作。
-  - 两个工具成功时返回 `{ actionId, status }`。`payload_json` 保存确认执行所需参数；`preview_json` 结构为 `{ fields: [{ label, value }] }` 或 `{ fields: [{ label, before, after }] }`，新增会员的手机号在预览中脱敏。
-  - 提案阶段只做基础参数校验；手机号唯一性、会员仍存在等业务校验会在确认执行时重新检查，失败时待确认操作标记为 `FAILED`。相同上下文和参数的重复调用复用原待确认操作及其当前状态。
+  - 两个工具成功时返回 `{ actionId, status }`。`payload_json` 保存确认执行所需参数；`preview_json` 固定为数组 `[{ label, value }]` 或 `[{ label, before, after }]`，对应 `action_proposal` 事件的 `fields`，新增会员的手机号在预览中脱敏。
+  - 写提案上下文必须同时包含 `userId`、`sessionId`、`messageId`，缺失时不生成提案；幂等键由用户、会话、消息、工具名和参数共同生成，相同上下文和参数的重复调用复用原待确认操作及其当前状态。
+  - 提案阶段校验基础字段，修改备注时还会先检查会员存在；手机号唯一性、标签英文逗号等完整业务规则在确认执行时重新检查，失败时待确认操作标记为 `FAILED`。
   - 用户确认后由 1 号提供的 `ActionHandler` 复用 `MemberService` 执行写入，并记录 `audit_log(module=ASSISTANT, action=EXECUTE)`；确认、取消接口仍由 2 号按公共层约定接入。
+  - `AssistantController#confirm` 必须按接口约定仅返回 `{ actionId, status, resultJson }`，不得直接返回 `PendingAction` 实体，因为其 `payload_json` 可能包含新增会员的完整手机号。
 
 ### 预约与服务单（3 号）
 

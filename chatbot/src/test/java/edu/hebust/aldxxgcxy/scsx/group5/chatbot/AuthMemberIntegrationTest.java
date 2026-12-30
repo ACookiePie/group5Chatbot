@@ -14,6 +14,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.init.AppInitializer;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.TokenEpochService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.action.MemberActionTypes;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.entity.MemberEntity;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.mapper.MemberMapper;
@@ -23,6 +24,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.entity.UserEntity;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.user.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.DefaultApplicationArguments;
@@ -33,7 +35,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -537,11 +541,21 @@ class AuthMemberIntegrationTest {
         assertThat(proposedCreate.getStatus()).isEqualTo("PROPOSED");
         assertThat(proposedCreate.getActionType()).isEqualTo(MemberActionTypes.CREATE_MEMBER);
         assertThat(proposedCreate.getPayloadJson()).contains(rawPhone);
-        assertThat(proposedCreate.getPreviewJson()).contains("139****7777").doesNotContain(rawPhone);
+        List<Map<String, Object>> createPreview = parsePreview(proposedCreate.getPreviewJson());
+        assertThat(createPreview)
+                .extracting(field -> field.get("label"))
+                .containsExactly("姓名", "手机号", "性别", "年龄", "等级", "标签", "备注");
+        Map<String, Object> phoneField = createPreview.stream()
+                .filter(field -> "手机号".equals(field.get("label")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(phoneField.get("value")).isEqualTo("139****7777");
+        assertThat(proposedCreate.getPreviewJson()).doesNotContain(rawPhone);
         assertThat(memberMapper.selectCount(new QueryWrapper<MemberEntity>().eq("phone", rawPhone))).isZero();
 
         PendingAction executedCreate = pendingActionService.confirm(createActionId, admin.getId());
         assertThat(executedCreate.getStatus()).isEqualTo("EXECUTED");
+        assertThat(executedCreate.getResultJson()).contains("memberId").doesNotContain(rawPhone);
         MemberEntity created = memberMapper.selectOne(new QueryWrapper<MemberEntity>().eq("phone", rawPhone));
         assertThat(created).isNotNull();
         assertThat(created.getName()).isEqualTo("新会员");
@@ -579,7 +593,12 @@ class AuthMemberIntegrationTest {
         PendingAction proposedUpdate = pendingActionMapper.selectById(updateActionId);
         assertThat(proposedUpdate.getStatus()).isEqualTo("PROPOSED");
         assertThat(proposedUpdate.getActionType()).isEqualTo(MemberActionTypes.UPDATE_MEMBER_REMARK);
-        assertThat(proposedUpdate.getPreviewJson()).contains("旧备注", "偏好艾灸调理");
+        List<Map<String, Object>> updatePreview = parsePreview(proposedUpdate.getPreviewJson());
+        assertThat(updatePreview)
+                .extracting(field -> field.get("label"))
+                .containsExactly("会员", "备注");
+        assertThat(updatePreview.get(1).get("before")).isEqualTo("旧备注");
+        assertThat(updatePreview.get(1).get("after")).isEqualTo("偏好艾灸调理");
         assertThat(memberMapper.selectById(created.getId()).getRemark()).isEqualTo("旧备注");
 
         PendingAction executedUpdate = pendingActionService.confirm(updateActionId, admin.getId());
@@ -643,7 +662,81 @@ class AuthMemberIntegrationTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(error -> assertThat(((BizException) error).getErrorCode())
                         .isEqualTo(ErrorCode.BAD_REQUEST));
+        ToolContext missingContext = new ToolContext(Map.of("userId", admin.getId()));
+        assertThatThrownBy(() -> memberProposalTool.proposeCreateMember(
+                "缺少上下文",
+                "13900005555",
+                "",
+                null,
+                "",
+                List.of(),
+                "",
+                missingContext
+        ))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> {
+                    assertThat(((BizException) error).getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST);
+                    assertThat(error.getMessage()).contains("会话或消息上下文");
+                });
         assertThat(pendingActionMapper.selectCount(null)).isEqualTo(pendingBefore);
+    }
+
+    @Test
+    void memberProposalToolsWorkThroughRegisteredToolCallbacks() throws Exception {
+        UserEntity admin = findUser("admin");
+        ToolCallback createCallback = Arrays.stream(toolRegistry.getToolCallbacks())
+                .filter(callback -> MemberActionTypes.TOOL_PROPOSE_CREATE_MEMBER
+                        .equals(callback.getToolDefinition().name()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(createCallback.getToolDefinition().inputSchema()).contains("\"name\"", "\"phone\"", "\"tags\"");
+
+        ToolContext context = new ToolContext(Map.of(
+                ToolRegistry.CTX_USER_ID, admin.getId(),
+                ToolRegistry.CTX_SESSION_ID, 13L,
+                ToolRegistry.CTX_MESSAGE_ID, 23L
+        ));
+        String rawPhone = "13900006666";
+        String toolInput = JsonUtil.toJson(Map.of(
+                "name", "回调会员",
+                "phone", rawPhone,
+                "gender", "女",
+                "age", 28,
+                "level", "普通",
+                "tags", List.of("回调测试"),
+                "remark", "通过注册表调用"
+        ));
+        String toolOutput = createCallback.call(toolInput, context);
+        long actionId = ((Number) JsonPath.read(toolOutput, "$.actionId")).longValue();
+        assertThat((String) JsonPath.read(toolOutput, "$.status")).isEqualTo("PROPOSED");
+
+        PendingAction action = pendingActionMapper.selectById(actionId);
+        assertThat(action.getSessionId()).isEqualTo(13L);
+        assertThat(action.getMessageId()).isEqualTo(23L);
+        assertThat(action.getPreviewJson()).startsWith("[").doesNotContain(rawPhone);
+        assertThat(parsePreview(action.getPreviewJson()))
+                .anySatisfy(field -> {
+                    assertThat(field.get("label")).isEqualTo("手机号");
+                    assertThat(field.get("value")).isEqualTo("139****6666");
+                });
+
+        register("callback_user", "Herbal123", "回调普通用户");
+        UserEntity normalUser = findUser("callback_user");
+        String denied = createCallback.call(JsonUtil.toJson(Map.of(
+                "name", "越权回调",
+                "phone", "13900005556",
+                "gender", "",
+                "age", 30,
+                "level", "普通",
+                "tags", List.of(),
+                "remark", ""
+        )), new ToolContext(Map.of(
+                ToolRegistry.CTX_USER_ID, normalUser.getId(),
+                ToolRegistry.CTX_SESSION_ID, 14L,
+                ToolRegistry.CTX_MESSAGE_ID, 24L
+        )));
+        assertThat(denied).contains("工具执行失败", "仅管理员");
+        assertThat(memberMapper.selectCount(new QueryWrapper<MemberEntity>().eq("phone", "13900005556"))).isZero();
     }
 
     @Test
@@ -775,6 +868,11 @@ class AuthMemberIntegrationTest {
         assertThat(restored.getStatus()).isEqualTo(1);
         assertThat(restored.getPwdVersion()).isEqualTo(previousVersion + 1);
         assertThat(passwordEncoder.matches("Admin@12345", restored.getPassword())).isTrue();
+    }
+
+    private static List<Map<String, Object>> parsePreview(String json) {
+        return JsonUtil.parseList(json, new TypeReference<List<Map<String, Object>>>() {
+        });
     }
 
     private String register(String username, String password, String nickname) throws Exception {

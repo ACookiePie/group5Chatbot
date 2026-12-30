@@ -40,6 +40,7 @@
 - [x] 后端：当前用户、个人资料、修改密码
 - [x] 后端：会员档案 CRUD、分页搜索、逻辑删除释放手机号约束
 - [x] 后端：AI 工具 `queryMembers`（仅管理员、手机号脱敏）
+- [x] 后端：AI 会员写提案 `proposeCreateMember` / `proposeUpdateMemberRemark` 及确认执行 Handler
 - [x] 前端：登录 / 注册页、路由守卫、账户设置页
 - [x] 前端：管理员会员档案页
 
