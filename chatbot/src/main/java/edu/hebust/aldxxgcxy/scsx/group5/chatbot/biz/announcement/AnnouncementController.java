@@ -15,7 +15,12 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class AnnouncementController {
     private final JdbcTemplate db;
-    public record Item(String title, String content, Boolean pinned, LocalDateTime startTime, LocalDateTime endTime, Boolean status) {}
+    public record Item(String title, String content, Boolean pinned, LocalDateTime startTime, LocalDateTime endTime, Boolean status) {
+        public Item {
+            title = InputText.clean(title);
+            content = InputText.clean(content);
+        }
+    }
 
     private static final String SELECT = "select id,title as title,content as content,pinned as pinned,date_format(start_time,'%Y-%m-%dT%H:%i:%s') as startTime,date_format(end_time,'%Y-%m-%dT%H:%i:%s') as endTime,status as status from announcement h where deleted=0";
     private static final String PUBLIC = " and status=1 and (start_time is null or start_time<=now()) and (end_time is null or end_time>now())";
@@ -26,8 +31,6 @@ public class AnnouncementController {
 
     @GetMapping("/api/admin/announcements")
     public R<?> all() { return R.ok(db.queryForList(SELECT+ORDER)); }
-
-
 
     private static String trim(String value) {
         return value == null ? null : value.trim();

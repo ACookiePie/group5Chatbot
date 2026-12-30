@@ -7,3 +7,30 @@
 # 后端本地覆盖配置（含数据库连接口令）
 application-local.yml
 application-local.yaml
+
+# IDE 与系统文件
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 运行时数据与日志
+uploads/
+chatbot/uploads/
+logs/
+chatbot/logs/
+*.log
+
+# 测试与构建产物（前端已有的 .gitignore 之外再兜一层）
+test-results/
+playwright-report/
+coverage/
+
+# 本地临时文件
+*.pid
+*.tmp
+*.bak
+*.swp
