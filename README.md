@@ -162,7 +162,7 @@ pnpm dev          # 默认 http://127.0.0.1:5173，代理 /api、/uploads 到 80
 - 认证与账户：登录 / 注册 / 退出（JWT、`pwd_version` / `token_epoch` 失效）、个人资料、修改密码、路由守卫与登录态、管理员会员档案
 - 会员 AI 写提案：`proposeCreateMember`、`proposeUpdateMemberRemark` 生成待确认操作，确认后由 `ActionHandler` 写入并记审计
 - 会话管理、预约与服务单：会话列表/搜索/重命名/置顶归档/逻辑删除、消息历史分页、归属校验；预约与服务单 CRUD 与状态流转；AI 工具 `queryAppointment` 及写操作提案
-- 个人中心与设置：偏好设置、个人多 AI 服务与模型高级参数、项目用量、用量日志
+- 个人中心与设置：偏好设置（主题切换唯一入口，含跟随系统 / 浅色 / 深色）、个人多 AI 服务与模型高级参数、项目用量、用量日志
 - 中药知识库与门店公告：知识条目 CRUD、标签、启停、CSV 导入、检索服务与引用工具 `queryHerbKnowledge`；公告 CRUD 与查询工具 `queryAnnouncement`
 - 库存管理：库存条目 CRUD、出入库/盘点流水（事务锁行、防负库存）、低库存筛选与标红、流水查询；AI 工具 `queryInventory`、`proposeInventoryFlow`
 - 管理后台：用户启禁用/重置密码/角色、统计概览与每日趋势、平台配置（模型列表/默认模型/注册开关/平台 base_url/平台 API Key 加密脱敏）、审计日志查询、限流规则配置

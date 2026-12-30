@@ -23,11 +23,6 @@ export function setTheme(theme) {
   applyTheme(theme)
 }
 
-export function toggleTheme() {
-  const next = state.dark ? 'light' : 'dark'
-  setTheme(next)
-  saveTheme(next).catch(() => {})
-}
 
 export function initTheme() {
   applyTheme()
@@ -36,9 +31,6 @@ export function initTheme() {
   })
 }
 
-export function useThemeStore() {
-  return { state, setTheme, toggleTheme, applyTheme, initTheme }
-}
 let version = 0
 let pending
 export function fetchSettings() {

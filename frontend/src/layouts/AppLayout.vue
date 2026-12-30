@@ -12,23 +12,19 @@ import {
   DataLine,
   Document,
   Menu,
-  Moon,
   Setting,
-  Sunny,
   SwitchButton,
   Tickets,
   Timer,
   User,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { useThemeStore } from '@/stores/theme'
 import { avatarInitial } from '@/utils/format'
 import { ROLE_LABELS } from '@/utils/labels'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const theme = useThemeStore()
 const mobileOpen = ref(false)
 import { onMounted } from 'vue'
 import { fetchSettings } from '@/stores/theme'
@@ -120,16 +116,6 @@ async function logout() {
         </button>
       </nav>
 
-      <button
-        class="app-nav-item theme-nav-item"
-        type="button"
-        :title="theme.state.dark ? '切换到日间模式' : '切换到夜间模式'"
-        @click="theme.toggleTheme()"
-      >
-        <el-icon><Sunny v-if="theme.state.dark" /><Moon v-else /></el-icon>
-        <span>{{ theme.state.dark ? '日间模式' : '夜间模式' }}</span>
-      </button>
-
       <div class="app-sidebar-spacer"></div>
 
       <div class="app-user-block">
@@ -192,15 +178,6 @@ async function logout() {
             <span>{{ item.label }}</span>
           </button>
         </nav>
-        <button
-          class="app-nav-item theme-nav-item"
-          type="button"
-          :title="theme.state.dark ? '切换到日间模式' : '切换到夜间模式'"
-          @click="theme.toggleTheme()"
-        >
-          <el-icon><Sunny v-if="theme.state.dark" /><Moon v-else /></el-icon>
-          <span>{{ theme.state.dark ? '日间模式' : '夜间模式' }}</span>
-        </button>
         <div class="app-sidebar-spacer"></div>
         <div class="app-user-block">
           <div class="app-user-avatar">{{ initial }}</div>

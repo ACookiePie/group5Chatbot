@@ -26,15 +26,6 @@
           />
           <el-button
             circle
-            class="chat-theme-toggle"
-            :aria-label="theme.state.dark ? '切换到日间模式' : '切换到夜间模式'"
-            :title="theme.state.dark ? '切换到日间模式' : '切换到夜间模式'"
-            @click="theme.toggleTheme()"
-          >
-            <el-icon><Sunny v-if="theme.state.dark" /><Moon v-else /></el-icon>
-          </el-button>
-          <el-button
-            circle
             class="chat-tool-toggle"
             :class="{ active: toolsOpen }"
             :aria-label="toolsOpen ? '关闭业务助手工具' : '打开业务助手工具'"
@@ -178,13 +169,11 @@ import {
   InfoFilled,
   Lock,
   MagicStick,
-  Moon,
   Sunny,
   Tools,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
-import { useThemeStore } from '@/stores/theme'
 import ModelSelector from '@/components/ModelSelector.vue'
 import SessionSidebar from '@/components/SessionSidebar.vue'
 import ChatInput from './components/ChatInput.vue'
@@ -194,7 +183,6 @@ const route = useRoute()
 const router = useRouter()
 const chat = useChatStore()
 const auth = useAuthStore()
-const theme = useThemeStore()
 
 const sidebarRef = ref(null)
 const scrollRef = ref(null)

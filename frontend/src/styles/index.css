@@ -1430,10 +1430,6 @@ html.dark {
   margin: 0 1px;
 }
 
-.theme-nav-item {
-  margin-top: 4px;
-}
-
 .chat-main {
   display: flex;
   flex: 1;
