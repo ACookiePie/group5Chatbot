@@ -19,6 +19,7 @@ const rows = ref([]),
   tag = ref(""),
   preview = ref([]),
   busy = ref(false);
+const view = ref(null);
 const fields = {
   name: "名称",
   alias: "别名",
@@ -85,6 +86,13 @@ watch(
   },
   { immediate: true },
 );
+function openView(r) {
+  view.value = { ...r };
+}
+function closeDialog() {
+  edit.value = null;
+  view.value = null;
+}
 function open(r = {}) {
   edit.value = {
     ...Object.fromEntries(Object.keys(fields).map((k) => [k, ""])),
@@ -249,7 +257,7 @@ async function submit() {
       <KnowledgeRefCard v-if="herb" :item="{ ...r, summary: r.effects }" />
       <AnnouncementCard v-else :announcement="r" />
       <header>
-        <el-button v-if="herb" text @click="open(r)">查看详情</el-button>
+        <el-button text @click="openView(r)">查看详情</el-button>
         <template v-if="auth.isAdmin">
           <el-tag :type="r.status ? 'success' : 'info'">{{
             r.status ? "已启用" : "已停用"
@@ -268,12 +276,55 @@ async function submit() {
       :total="filtered.length"
     />
     <el-dialog
-      :model-value="!!edit"
-      :title="herb ? '中药条目' : '公告'"
+      :model-value="!!edit || !!view"
+      :title="
+        view
+          ? herb
+            ? '中药条目详情'
+            : '公告详情'
+          : herb
+            ? '中药条目'
+            : '公告'
+      "
       width="min(92vw,600px)"
-      @close="edit = null"
+      @close="closeDialog"
     >
-      <el-form v-if="edit" label-width="90px" :disabled="!auth.isAdmin">
+      <el-descriptions v-if="view" :column="1" border size="small">
+        <template v-if="herb">
+          <el-descriptions-item
+            v-for="(label, k) in fields"
+            :key="k"
+            :label="label"
+            >{{ view[k] || "—" }}</el-descriptions-item
+          >
+          <el-descriptions-item label="状态">{{
+            view.status ? "已启用" : "已停用"
+          }}</el-descriptions-item>
+        </template>
+        <template v-else>
+          <el-descriptions-item label="标题">{{
+            view.title
+          }}</el-descriptions-item>
+          <el-descriptions-item label="正文"
+            ><div class="catalog-detail-content">
+              {{ view.content }}
+            </div></el-descriptions-item
+          >
+          <el-descriptions-item label="置顶">{{
+            view.pinned ? "是" : "否"
+          }}</el-descriptions-item>
+          <el-descriptions-item label="生效时间">{{
+            view.startTime || "不限"
+          }}</el-descriptions-item>
+          <el-descriptions-item label="失效时间">{{
+            view.endTime || "不限"
+          }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{
+            view.status ? "已启用" : "已停用"
+          }}</el-descriptions-item>
+        </template>
+      </el-descriptions>
+      <el-form v-if="edit" label-width="90px">
         <template v-if="herb">
           <el-form-item
             v-for="(label, k) in fields"
@@ -329,9 +380,9 @@ async function submit() {
         /></el-form-item>
       </el-form>
       <template #footer
-        ><el-button @click="edit = null">关闭</el-button
+        ><el-button @click="closeDialog">关闭</el-button
         ><el-button
-          v-if="auth.isAdmin"
+          v-if="edit && auth.isAdmin"
           type="primary"
           :loading="busy"
           @click="save(edit)"

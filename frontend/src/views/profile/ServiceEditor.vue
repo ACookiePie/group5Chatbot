@@ -37,6 +37,9 @@ function init(id) {
       params: id === s.model ? { ...s.params } : {},
     };
   s.options[id].params ??= {};
+  const p = s.options[id].params;
+  if (p.reasoningEffort !== undefined && !levels.includes(p.reasoningEffort))
+    delete p.reasoningEffort;
 }
 service.value.models.forEach(init);
 function matches(id, text) {
@@ -74,6 +77,16 @@ function toggleVisible(on) {
   for (const m of available.value) toggle(m.name, on);
 }
 const params = computed(() => service.value.options[expanded.value]?.params);
+const normalizedLevel = computed(() => {
+  const value = params.value?.reasoningEffort;
+  return typeof value === "string" && levels.includes(value) ? value : null;
+});
+function setLevel(level) {
+  const target = service.value.options[expanded.value]?.params;
+  if (!target) return;
+  if (level && levels.includes(level)) target.reasoningEffort = level;
+  else delete target.reasoningEffort;
+}
 </script>
 <template>
   <div class="service-editor">
@@ -193,8 +206,8 @@ const params = computed(() => service.value.options[expanded.value]?.params);
                   placeholder="例如 日常问答"
               /></label>
               <div class="numbers">
-                <label v-for="limit in limits" :key="limit.key"
-                  >{{ limit.label }}
+                <div v-for="limit in limits" :key="limit.key" class="field">
+                  <span>{{ limit.label }}</span>
                   <el-input-number
                     v-model="params[limit.key]"
                     :min="1"
@@ -207,30 +220,34 @@ const params = computed(() => service.value.options[expanded.value]?.params);
                     <button
                       v-for="n in limit.values"
                       :key="n"
+                      type="button"
                       :class="{ on: params[limit.key] === n }"
                       @click="params[limit.key] = n"
                     >
                       {{ n / 1024 }}K
                     </button>
                   </div>
-                </label>
+                </div>
               </div>
               <small
                 >上下文窗口仅用于 2 号接入后的本地历史裁剪，当前只保存参数。</small
               >
-              <label
-                >思考等级
-                <div class="chips">
+              <div class="field">
+                <span>思考等级</span>
+                <div class="chips" role="radiogroup" aria-label="思考等级">
                   <button
                     v-for="level in [null, ...levels]"
                     :key="level || 'auto'"
-                    :class="{ on: (params.reasoningEffort ?? null) === level }"
-                    @click="params.reasoningEffort = level"
+                    type="button"
+                    role="radio"
+                    :aria-checked="normalizedLevel === level"
+                    :class="{ on: normalizedLevel === level }"
+                    @click="setLevel(level)"
                   >
                     {{ level || "默认" }}
                   </button>
-                </div></label
-              >
+                </div>
+              </div>
               <label
                 >温度 · 0 – 2<el-input-number
                   v-model="params.temperature"

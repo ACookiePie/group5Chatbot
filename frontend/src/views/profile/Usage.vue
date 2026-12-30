@@ -374,14 +374,18 @@ const ring = computed(
             ></el-table-column
           >
         </el-table>
-        <el-pagination
-          layout="total,prev,pager,next"
-          :pager-count="5"
-          :page-size="20"
-          :total="logs.total"
-          :current-page="logs.page"
-          @current-change="refresh"
-        />
+        <div class="pagination-wrap usage-pagination">
+          <el-pagination
+            small
+            background
+            layout="total,prev,pager,next"
+            :pager-count="5"
+            :page-size="20"
+            :total="logs.total"
+            :current-page="logs.page"
+            @current-change="refresh"
+          />
+        </div>
         <small
           >仅统计当前账号在本项目内的模型调用。服务未返回用量时按 0
           记录。</small

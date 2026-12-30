@@ -891,7 +891,8 @@ html.dark {
     grid-template-columns: 1fr 1.4fr 1.4fr;
     margin-bottom: 16px;
   }
-  label:not(.el-checkbox) {
+  label:not(.el-checkbox),
+  .field {
     display: grid;
     min-width: 0;
     gap: 7px;
@@ -990,10 +991,13 @@ html.dark {
     padding: 6px 4px;
     font-size: 12px;
   }
-  .chips .on,
-  .chips button:hover {
+  .chips .on {
     background: var(--primary);
     color: var(--on-brand);
+  }
+  .chips button:hover:not(.on) {
+    background: var(--primary-line);
+    color: var(--ink);
   }
   @media (max-width: 900px) {
     .cols,
@@ -1044,6 +1048,7 @@ html.dark {
   }
   .results section {
     min-width: 0;
+    overflow-x: auto;
     border: 1px solid var(--line);
     background: var(--surface);
     padding: 20px;
@@ -1153,8 +1158,24 @@ html.dark {
     min-width: 58px;
   }
   .el-pagination {
-    margin: 16px 0;
-    overflow: auto;
+    margin: 16px 0 0;
+    flex-wrap: wrap;
+    max-width: 100%;
+    overflow: visible;
+    --el-pagination-font-size: 13px;
+    --el-pagination-button-width: 30px;
+    --el-pagination-button-height: 30px;
+  }
+  .pagination-wrap {
+    padding: 14px 0 0;
+    border-top: 0;
+    flex-wrap: wrap;
+    max-width: 100%;
+    overflow: hidden;
+    gap: 8px;
+  }
+  .pagination-wrap .el-pagination {
+    margin: 0;
   }
   @media (max-width: 940px) {
     .charts {
@@ -2338,4 +2359,10 @@ html.dark .chat-markdown .hljs-literal {
 html.dark .chat-markdown .hljs-title,
 html.dark .chat-markdown .hljs-function {
   color: #d2a8ff;
+}
+
+.catalog-detail-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
 }
