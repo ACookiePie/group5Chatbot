@@ -77,7 +77,7 @@
 | PUT | `/api/user/password` | 登录 | 校验原密码；改密后 `pwd_version + 1`，旧 token 失效 |
 
 - 注册：`{ username, password, nickname?, phone? }`；用户名 4-32 位字母/数字/下划线，密码 8-64 位且含字母和数字。
-- 登录响应：`{ token, tokenType:"Bearer", expiresAt, user:{ id, username, nickname, avatar, phone, role, status, lastLoginTime, createTime } }`。
+- 登录响应：`{ token, tokenType:"Bearer", expiresAt, user:{ id, username, nickname, avatar, phone, role, status, lastLoginTime, createTime } }`；`expiresAt` 格式同全局约定 `yyyy-MM-dd HH:mm:ss`。
 - 角色 `admin` / `user`；状态 `1` 正常、`0` 停用。
 - 登录默认按“用户名 + IP”限制最近 60 秒最多 10 次失败，超限返回 `429 / 42900`；可通过 `LOGIN_MAX_FAILURES` 与 `LOGIN_FAILURE_WINDOW_SECONDS` 调整。
 - 转发 IP 仅在请求来自 `TRUSTED_PROXIES` 白名单时采信，默认仅信任 `127.0.0.1`、`::1`。

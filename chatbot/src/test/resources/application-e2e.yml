@@ -6,3 +6,4 @@ app:
     key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
   init:
     admin-password: Admin@12345
+    rotate-token-epoch: false

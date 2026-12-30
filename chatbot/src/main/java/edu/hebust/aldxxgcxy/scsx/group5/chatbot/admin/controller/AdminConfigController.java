@@ -9,6 +9,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.LoginUser;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.R;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/admin/config")
 @RequiredArgsConstructor
+@PreAuthorize("hasAuthority('ROLE_ADMIN')")
 public class AdminConfigController {
 
     private final AdminConfigService adminConfigService;

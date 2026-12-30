@@ -6,6 +6,7 @@ app:
     key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
   init:
     admin-password: Admin@12345
+    rotate-token-epoch: false
   security:
     login-max-failures: 3
     login-failure-window-seconds: 60
