@@ -34,6 +34,22 @@ public class TokenEpochService {
         return uuid;
     }
 
+    public String ensureInitialized() {
+        String value = currentEpoch();
+        if (!value.isBlank()) {
+            return value;
+        }
+        synchronized (this) {
+            value = platformConfigService.get("token_epoch");
+            if (value != null && !value.isBlank()) {
+                cached = value;
+                cachedAt = System.currentTimeMillis();
+                return value;
+            }
+            return rotate();
+        }
+    }
+
     public void invalidateCache() {
         cached = null;
         cachedAt = 0L;

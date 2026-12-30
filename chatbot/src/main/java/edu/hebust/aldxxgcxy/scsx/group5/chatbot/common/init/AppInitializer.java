@@ -25,7 +25,7 @@ public class AppInitializer implements ApplicationRunner {
     @Value("${app.init.admin-password:}")
     private String adminPassword;
 
-    @Value("${app.init.rotate-token-epoch:true}")
+    @Value("${app.init.rotate-token-epoch:false}")
     private boolean rotateTokenEpoch;
 
     @Override
@@ -36,6 +36,12 @@ public class AppInitializer implements ApplicationRunner {
                 log.info("token_epoch rotated, all old tokens are invalid now");
             } catch (Exception e) {
                 log.warn("rotate token_epoch failed: {}", e.getMessage());
+            }
+        } else {
+            try {
+                tokenEpochService.ensureInitialized();
+            } catch (Exception e) {
+                log.warn("initialize token_epoch failed: {}", e.getMessage());
             }
         }
         Integer count = jdbcTemplate.queryForObject(

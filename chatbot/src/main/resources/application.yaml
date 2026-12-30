@@ -37,7 +37,7 @@ mybatis-plus:
 app:
   jwt:
     secret: ${JWT_SECRET:}
-    expire-hours: 24
+    expire-hours: ${JWT_EXPIRE_HOURS:24}
   crypto:
     key: ${APP_CRYPTO_KEY:}
   upload:
@@ -49,6 +49,7 @@ app:
     timeout-seconds: 60
   init:
     admin-password: ${INIT_ADMIN_PASSWORD:}
+    rotate-token-epoch: ${ROTATE_TOKEN_EPOCH:false}
   security:
     trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1,0:0:0:0:0:0:0:1}
     login-max-failures: ${LOGIN_MAX_FAILURES:10}

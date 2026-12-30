@@ -830,7 +830,8 @@ class AuthMemberIntegrationTest {
                 ToolRegistry.CTX_SESSION_ID, 14L,
                 ToolRegistry.CTX_MESSAGE_ID, 24L
         )));
-        assertThat(denied).contains("工具执行失败", "仅管理员");
+        assertThat(denied).contains("工具执行失败", "请稍后重试");
+        assertThat(denied).doesNotContain("仅管理员");
         assertThat(memberMapper.selectCount(new QueryWrapper<MemberEntity>().eq("phone", "13900005556"))).isZero();
     }
 
@@ -946,6 +947,16 @@ class AuthMemberIntegrationTest {
                 .orderByDesc("id")
                 .last("LIMIT 1"));
         assertThat(latest.getIp()).isEqualTo("192.168.1.50");
+    }
+
+    @Test
+    void initializerKeepsExistingSessionsWhenRotationIsDisabled() throws Exception {
+        String token = register("stable_session_user", "Herbal123", "会话稳定用户");
+        appInitializer.run(new DefaultApplicationArguments(new String[0]));
+
+        mockMvc.perform(get("/api/user/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.username").value("stable_session_user"));
     }
 
     @Test

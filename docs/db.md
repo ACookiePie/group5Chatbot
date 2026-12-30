@@ -56,7 +56,7 @@
 
 登录限流查询使用 `login_log` 的 `idx_login_rate(username, ip, result, create_time)` 索引；不重建数据的已有库执行 `chatbot/src/main/resources/db/upgrade/20261229_login_rate_index.sql` 一次。
 
-标准 MySQL 部署执行 `V001__init.sql`；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，也不在启动时重建表。集成测试大多通过 `@Transactional` 回滚自身写入，少数非事务用例用 `@AfterEach` 显式清理；启动时 `AppInitializer` 改写 `platform_config.token_epoch` 的写入不回滚。E2E 会注册真实账号并写入业务数据与日志，只做逻辑删除、不物理清理。请确认连接的是允许写入的测试/开发库。
+标准 MySQL 部署执行 `V001__init.sql`；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，也不在启动时重建表。集成测试大多通过 `@Transactional` 回滚自身写入，少数非事务用例用 `@AfterEach` 显式清理；启动时若 `token_epoch` 缺失会初始化一次（该写入不回滚），默认重启不再轮换。E2E 会注册真实账号并写入业务数据与日志，只做逻辑删除、不物理清理。请确认连接的是允许写入的独立测试库并定期重置测试数据。
 
 ### 个人模型与用量
 

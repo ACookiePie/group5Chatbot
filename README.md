@@ -140,7 +140,7 @@ cd chatbot
 
 测试：`./mvnw test`（Windows：`mvnw.cmd test`），当前 62 个 `@Test`（集成测试与少量纯单元测试）。
 
-测试/E2E 直接复用 `.env` 的 MySQL 配置（`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`，见 `.env.example` 与 `docs/db.md`），不再使用 H2，也不再在启动时建表/清库。集成测试大多通过 `@Transactional` 回滚自身写入，少数非事务用例用 `@AfterEach` 显式清理；但应用启动时 `AppInitializer` 会改写 `platform_config.token_epoch`（该写入不回滚）。E2E 会注册真实账号并写入业务数据与日志，只做逻辑删除、不物理清理。请确认 `.env` 指向允许测试写入的 MySQL 测试/开发库。
+测试/E2E 直接复用 `.env` 的 MySQL 配置（`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`，见 `.env.example` 与 `docs/db.md`），不再使用 H2，也不再在启动时建表/清库。集成测试大多通过 `@Transactional` 回滚自身写入，少数非事务用例用 `@AfterEach` 显式清理；应用启动时若缺少 `token_epoch` 会初始化一次（该写入不回滚），默认重启不再轮换。E2E 会创建并清理可删除的会员等测试数据，但注册产生的测试用户及登录/审计等追加日志可能保留（只做逻辑删除）。请确认 `.env` 指向允许测试写入的独立测试库，并定期重置测试数据。
 
 ### 4. 前端
 

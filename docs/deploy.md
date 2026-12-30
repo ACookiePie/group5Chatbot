@@ -52,9 +52,9 @@ mvnw.cmd clean package -DskipTests      # Windows，Linux/macOS 用 ./mvnw
 TZ=Asia/Shanghai java -Duser.timezone=Asia/Shanghai -jar target/chatbot-0.0.1-SNAPSHOT.jar
 ```
 
-启动日志确认三项：`registered ai tools`、`token_epoch rotated`、`Started ChatbotApplication`。
+启动日志确认 `registered ai tools` 与 `Started ChatbotApplication`；首次部署可看到 `token_epoch` 初始化，只有显式开启轮换时才会出现 `token_epoch rotated`。
 
-首次启动会自动写 `token_epoch`。当数据库中没有启用的管理员时，必须配置 `.env` 的 `INIT_ADMIN_PASSWORD`，否则启动失败；若 `admin` 用户名已被逻辑删除，启动时会恢复该账号、重置密码并递增 `pwd_version`。注意 `V001__init.sql` 与 `reset_data.sql` 仍会写入演示账号 `admin` / `admin123` 等，生产环境执行初始化脚本后应立即修改默认密码；库里已有启用管理员时 `INIT_ADMIN_PASSWORD` 不生效。生产 jar 不包含测试 profile 或测试数据脚本；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，并会写入数据（启动时 `AppInitializer` 改写 `token_epoch` 不回滚，E2E 注册的账号只做逻辑删除），请指向测试/开发库。
+首次启动会在 `token_epoch` 缺失时写入一个 UUID；之后正常重启和多实例启动默认保留该值，不会把在线用户全部登出。只有临时设置 `ROTATE_TOKEN_EPOCH=true` 才会在启动时强制轮换并使全部旧 token 失效。`JWT_EXPIRE_HOURS` 默认 24 小时。当数据库中没有启用的管理员时，必须配置 `.env` 的 `INIT_ADMIN_PASSWORD`，否则启动失败；若 `admin` 用户名已被逻辑删除，启动时会恢复该账号、重置密码并递增 `pwd_version`。注意 `V001__init.sql` 与 `reset_data.sql` 仍会写入演示账号 `admin` / `admin123` 等，生产环境执行初始化脚本后应立即修改默认密码；库里已有启用管理员时 `INIT_ADMIN_PASSWORD` 不生效。生产 jar 不包含测试 profile 或测试数据脚本；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，并会写入数据（`token_epoch` 初始化写入不回滚，E2E 注册的账号只做逻辑删除），请指向测试/开发库。
 
 守护进程可用 systemd 或 nssm，工作目录指向 jar 所在目录。
 
@@ -90,7 +90,7 @@ location /uploads/ { proxy_pass http://127.0.0.1:8080; expires 7d; }
 
 - 所有实例连同一个库，共用同一份 `.env`
 - 限流计数、`token_epoch`、`pwd_version` 都从库里读写
-- 任一实例启动会更新 `token_epoch`，所有旧 token 失效属预期行为
+- 正常启动默认复用共享库中的 `token_epoch`；仅紧急全量登出时临时设置 `ROTATE_TOKEN_EPOCH=true` 重启一个实例
 
 ## 7. 常见问题
 

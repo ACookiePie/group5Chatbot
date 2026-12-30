@@ -334,10 +334,10 @@ textarea:focus-visible {
 }
 
 .el-table {
-  --el-table-header-bg-color: #f7f9f6;
-  --el-table-header-text-color: #56665f;
+  --el-table-header-bg-color: var(--surface-soft);
+  --el-table-header-text-color: var(--ink-soft);
   --el-table-border-color: var(--line);
-  --el-table-row-hover-bg-color: #f5f8f5;
+  --el-table-row-hover-bg-color: var(--surface-soft);
   color: var(--ink);
 }
 
