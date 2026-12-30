@@ -77,8 +77,10 @@ const error = ref(false)
 const creating = ref(false)
 
 let searchTimer = null
+let listRequestSeq = 0
 
 async function fetchList() {
+  const requestSeq = ++listRequestSeq
   loading.value = true
   error.value = false
   try {
@@ -88,12 +90,14 @@ async function fetchList() {
       keyword: keyword.value.trim() || undefined,
       archived: Number(activeTab.value),
     })
+    if (requestSeq !== listRequestSeq) return
     list.value = data.list || []
     total.value = data.total || 0
   } catch (e) {
+    if (requestSeq !== listRequestSeq) return
     error.value = true
   } finally {
-    loading.value = false
+    if (requestSeq === listRequestSeq) loading.value = false
   }
 }
 

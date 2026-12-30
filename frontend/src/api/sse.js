@@ -1,4 +1,5 @@
 import { mockStreamChat } from '@/mock'
+import { ApiError, handleError } from './request'
 
 const EVENT_HANDLERS = {
   start: 'onStart',
@@ -53,13 +54,16 @@ export async function streamChat(url, body, handlers = {}, signal) {
   })
   if (!res.ok || !res.body) {
     let message = `连接失败(${res.status})`
+    let code = res.status
     try {
       const err = await res.json()
-      message = err.message || message
+      if (err?.message) message = err.message
+      if (err?.code !== undefined && err?.code !== null) code = err.code
     } catch (e) {
-      // ignore
+      // ignore invalid JSON error body
     }
-    throw new Error(message)
+    handleError(code, message)
+    throw new ApiError(code, message)
   }
   const reader = res.body.getReader()
   const decoder = new TextDecoder('utf-8')
@@ -75,4 +79,7 @@ export async function streamChat(url, body, handlers = {}, signal) {
       parseFrame(frame, handlers)
     }
   }
+  buffer += decoder.decode()
+  const tail = buffer.replace(/\r/g, '').trim()
+  if (tail) parseFrame(tail, handlers)
 }

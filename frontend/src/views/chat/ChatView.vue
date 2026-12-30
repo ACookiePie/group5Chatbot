@@ -21,7 +21,7 @@
           <ModelSelector
             :model-value="chat.selectedModel"
             :models="chat.models"
-            :disabled="chat.isStreaming"
+            :disabled="chat.isStreaming || chat.uploading"
             @update:model-value="handleModelChange"
           />
           <el-button
@@ -49,6 +49,15 @@
       <div ref="scrollRef" class="chat-messages">
         <div v-if="chat.loading" class="chat-loading">正在加载对话…</div>
         <template v-else>
+          <button
+            v-if="chat.hasEarlierMessages"
+            type="button"
+            class="chat-show-superseded"
+            :disabled="chat.loadingEarlier || chat.isStreaming"
+            @click="handleLoadEarlier"
+          >
+            {{ chat.loadingEarlier ? '正在加载更早消息…' : '加载更早消息' }}
+          </button>
           <div v-if="!activeMessages.length" class="chat-welcome">
             <div class="chat-welcome-mark"><el-icon><Sunny /></el-icon></div>
             <p class="chat-eyebrow">HERBAL KNOWLEDGE ASSISTANT</p>
@@ -94,7 +103,8 @@
       <ChatInput
         v-model="draft"
         :streaming="chat.isStreaming"
-        :disabled="chat.loading"
+        :disabled="chat.loading || chat.uploading"
+        :archived="chat.isArchived"
         :can-use-image="chat.canUseImage"
         :attached-image="chat.attachedImage"
         :error="chat.error"
@@ -178,6 +188,8 @@ const draft = ref('')
 const toolsOpen = ref(false)
 const showSuperseded = ref(false)
 let ready = false
+let syncingRoute = false
+let pendingRoute = false
 
 const activeMessages = computed(() => chat.messages.filter((item) => item.status !== 'superseded'))
 const supersededCount = computed(() => chat.messages.length - activeMessages.value.length)
@@ -220,7 +232,7 @@ function scrollToBottom() {
 }
 
 watch(
-  () => [chat.messages.length, chat.messages.at(-1)?.content?.length || 0, chat.isStreaming],
+  () => [chat.messages.at(-1)?.id, chat.messages.at(-1)?.content?.length || 0, chat.isStreaming],
   scrollToBottom,
 )
 watch(
@@ -249,7 +261,7 @@ function handleSessionDeleted(id) {
   router.replace({ name: 'chat' })
 }
 
-async function syncRouteSession() {
+async function applyRouteSession() {
   const param = route.params.sessionId
   if (!param) {
     try {
@@ -258,6 +270,7 @@ async function syncRouteSession() {
         chat.error = '新建会话失败'
         return
       }
+      if (route.params.sessionId) return
       if (result.created) await sidebarRef.value?.refresh?.()
       await router.replace({ name: 'chat-session', params: { sessionId: result.session.id } })
     } catch (error) {
@@ -274,26 +287,54 @@ async function syncRouteSession() {
   await chat.openSession(numeric)
 }
 
+async function syncRouteSession() {
+  if (!ready) {
+    pendingRoute = true
+    return
+  }
+  if (syncingRoute) {
+    pendingRoute = true
+    return
+  }
+  syncingRoute = true
+  try {
+    do {
+      pendingRoute = false
+      await applyRouteSession()
+    } while (pendingRoute)
+  } finally {
+    syncingRoute = false
+  }
+}
+
 onMounted(async () => {
   try {
     await chat.loadModels()
   } catch (error) {
     chat.error = error?.message || '加载模型列表失败'
   }
-  await syncRouteSession()
   ready = true
+  await syncRouteSession()
 })
 
 watch(
   () => route.params.sessionId,
-  async () => {
-    if (!ready) return
-    await syncRouteSession()
+  () => {
+    syncRouteSession()
   },
 )
 
+async function handleLoadEarlier() {
+  const el = scrollRef.value
+  const previousHeight = el?.scrollHeight || 0
+  const loaded = await chat.loadEarlierMessages()
+  if (!loaded) return
+  await nextTick()
+  if (el) el.scrollTop += el.scrollHeight - previousHeight
+}
+
 async function handleSend(text) {
-  if (chat.loading) return
+  if (chat.loading || chat.uploading || chat.isArchived) return
   const value = String(text ?? draft.value ?? '')
   if (!value.trim() && !chat.attachedImage) return
   const accepted = await chat.send(value)
@@ -326,12 +367,13 @@ async function handleCopy(text) {
 }
 
 async function handleRegenerate(message) {
+  if (chat.isArchived || chat.isStreaming) return
   showSuperseded.value = false
   await chat.regenerate(message.id)
 }
 
 async function handleEdit(message) {
-  if (chat.isStreaming || !canEdit(message)) return
+  if (chat.isArchived || chat.isStreaming || !canEdit(message)) return
   const original = String(message.content || '')
   let value
   try {
@@ -369,14 +411,14 @@ async function handleReject(message) {
 
 function canRegenerate(message) {
   if (!message || message.role !== 'assistant') return false
-  if (chat.isStreaming || message.status !== 'success' || message.proposal) return false
+  if (chat.isArchived || chat.isStreaming || message.status !== 'success' || message.proposal) return false
   const lastAssistant = [...chat.messages].reverse().find((item) => item.role === 'assistant' && item.status !== 'superseded')
   return lastAssistant?.id === message.id
 }
 
 function canEdit(message) {
   if (!message || message.role !== 'user') return false
-  if (chat.isStreaming || message.status === 'superseded') return false
+  if (chat.isArchived || chat.isStreaming || message.status === 'superseded') return false
   return true
 }
 </script>

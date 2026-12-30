@@ -6,8 +6,15 @@ import { createSession, getSession, listMessages, listSessions } from '@/api/ses
 import { streamEdit, streamRegenerate, streamSessionChat } from '@/api/chat'
 import { confirmAction, rejectAction } from '@/api/assistant'
 import { uploadImage } from '@/api/upload'
+import {
+  mergeEarlierMessages,
+  nextProposalStatus,
+} from '@/views/chat/chat-utils'
 
 let localSequence = 0
+let sessionRequestSequence = 0
+let historyRequestSequence = 0
+let uploadRequestSequence = 0
 const localId = () => `local-${++localSequence}`
 const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -43,6 +50,8 @@ export const useChatStore = defineStore('chat', {
     models: [],
     selectedModel: '',
     isStreaming: false,
+    uploading: false,
+    loadingEarlier: false,
     activeController: null,
     attachedImage: null,
     loading: false,
@@ -56,6 +65,10 @@ export const useChatStore = defineStore('chat', {
     canUseImage() {
       return Boolean(this.selectedModelInfo?.vision)
     },
+    isArchived: (state) => Boolean(state.session && Number(state.session.archived) === 1),
+    hasEarlierMessages: (state) => (
+      state.historyTotal > 0 && state.historyPage * state.historySize < state.historyTotal
+    ),
   },
   actions: {
     async loadModels() {
@@ -77,13 +90,20 @@ export const useChatStore = defineStore('chat', {
     },
     async openSession(id) {
       if (this.isStreaming) this.stop()
+      const requestId = ++sessionRequestSequence
+      historyRequestSequence += 1
+      uploadRequestSequence += 1
+      this.uploading = false
+      this.loadingEarlier = false
       this.loading = true
       this.error = ''
+      this.removeImage()
       try {
         const [session, history] = await Promise.all([
           getSession(id),
           listMessages(id, { page: 1, size: this.historySize }),
         ])
+        if (requestId !== sessionRequestSequence) return false
         this.applySession(session)
         const list = (history?.list || [])
           .filter((item) => item.status !== 'superseded')
@@ -92,12 +112,44 @@ export const useChatStore = defineStore('chat', {
         this.messages = list
         this.historyPage = Number(history?.page) || 1
         this.historyTotal = Number(history?.total) || list.length
+        return true
       } catch (error) {
+        if (requestId !== sessionRequestSequence) return false
         this.messages = []
         this.session = null
         this.error = error?.message || '加载会话失败'
+        return false
       } finally {
-        this.loading = false
+        if (requestId === sessionRequestSequence) this.loading = false
+      }
+    },
+    async loadEarlierMessages() {
+      if (!this.session || this.loading || this.loadingEarlier || this.isStreaming || !this.hasEarlierMessages) {
+        return false
+      }
+      const sessionId = this.session.id
+      const nextPage = this.historyPage + 1
+      const requestId = ++historyRequestSequence
+      this.loadingEarlier = true
+      this.error = ''
+      try {
+        const history = await listMessages(sessionId, { page: nextPage, size: this.historySize })
+        if (requestId !== historyRequestSequence || this.session?.id !== sessionId) return false
+        const earlier = (history?.list || [])
+          .filter((item) => item.status !== 'superseded')
+          .map(normalizeMessage)
+        this.messages = mergeEarlierMessages(this.messages, earlier)
+        this.historyPage = Number(history?.page) || nextPage
+        const total = Number(history?.total)
+        if (Number.isFinite(total)) this.historyTotal = total
+        return true
+      } catch (error) {
+        if (requestId === historyRequestSequence && this.session?.id === sessionId) {
+          this.error = error?.message || '加载更早消息失败'
+        }
+        return false
+      } finally {
+        if (requestId === historyRequestSequence) this.loadingEarlier = false
       }
     },
     async openLatestOrCreate() {
@@ -113,6 +165,12 @@ export const useChatStore = defineStore('chat', {
     },
     async createNewSession() {
       if (this.isStreaming) this.stop()
+      sessionRequestSequence += 1
+      historyRequestSequence += 1
+      uploadRequestSequence += 1
+      this.loading = false
+      this.loadingEarlier = false
+      this.uploading = false
       const session = await createSession({ model: this.selectedModel || undefined })
       this.applySession(session)
       this.messages = []
@@ -124,6 +182,12 @@ export const useChatStore = defineStore('chat', {
     },
     resetSession() {
       if (this.isStreaming) this.stop()
+      sessionRequestSequence += 1
+      historyRequestSequence += 1
+      uploadRequestSequence += 1
+      this.loading = false
+      this.loadingEarlier = false
+      this.uploading = false
       this.session = null
       this.messages = []
       this.historyPage = 1
@@ -206,7 +270,9 @@ export const useChatStore = defineStore('chat', {
           assistant.proposal = { ...data, status: 'PROPOSED', resultJson: null, busy: false }
         },
         onDone: (data) => {
-          assistant.status = data?.status === 'error' ? 'error' : 'success'
+          if (data?.status === 'error') assistant.status = 'error'
+          else if (data?.status === 'aborted') assistant.status = 'aborted'
+          else assistant.status = 'success'
           if (data?.model) assistant.model = data.model
           if (typeof data?.content === 'string') assistant.content = data.content
           assistant.usage = data || null
@@ -233,14 +299,16 @@ export const useChatStore = defineStore('chat', {
         // 保留本地消息，刷新失败不应阻断对话
       }
     },
-    async runStream(assistant, start, rollback = null) {
-      const sessionId = this.session?.id
+    async runStream(assistant, start, rollback = null, sessionIdArg = null) {
+      const sessionId = sessionIdArg ?? this.session?.id
       this.isStreaming = true
       this.error = ''
       const controller = new AbortController()
       this.activeController = controller
       let started = false
       let needsReload = false
+      let receivedDone = false
+      let receivedError = false
       const baseHandlers = this.streamHandlers(assistant)
       const handlers = {
         ...baseHandlers,
@@ -248,17 +316,29 @@ export const useChatStore = defineStore('chat', {
           started = true
           baseHandlers.onStart(data)
         },
+        onDone: (data) => {
+          receivedDone = true
+          baseHandlers.onDone(data)
+        },
+        onError: (data) => {
+          receivedError = true
+          baseHandlers.onError(data)
+        },
       }
       try {
         await start(handlers, controller.signal)
-        if (assistant.status === 'streaming') assistant.status = 'success'
+        if (assistant.status === 'streaming' && !receivedDone && !receivedError) {
+          assistant.status = 'aborted'
+          assistant.errorMsg = ''
+          needsReload = true
+        }
         if (assistant.status === 'error') needsReload = true
       } catch (error) {
         if (error?.name === 'AbortError') {
           if (assistant.status === 'streaming') assistant.status = 'aborted'
-          if (!started) rollback?.()
+          if (!started && this.session?.id === sessionId) rollback?.()
         } else {
-          if (!started) rollback?.()
+          if (!started && this.session?.id === sessionId) rollback?.()
           assistant.status = 'error'
           assistant.errorMsg = error?.message || '发送失败，请重试。'
           this.error = assistant.errorMsg
@@ -271,11 +351,13 @@ export const useChatStore = defineStore('chat', {
         }
         if (this.session?.id === sessionId) {
           if (needsReload) await this.reloadMessages(sessionId)
-          try {
-            const session = await getSession(sessionId)
-            this.syncSession(session)
-          } catch {
-            // The conversation itself stays usable even if refreshing metadata fails.
+          if (this.session?.id === sessionId) {
+            try {
+              const session = await getSession(sessionId)
+              this.syncSession(session)
+            } catch {
+              // The conversation itself stays usable even if refreshing metadata fails.
+            }
           }
         }
       }
@@ -283,7 +365,8 @@ export const useChatStore = defineStore('chat', {
     },
 
     async send(text) {
-      if (this.isStreaming || !this.session) return false
+      if (this.isStreaming || this.uploading || !this.session || this.isArchived) return false
+      const sessionId = this.session.id
       const clean = String(text ?? '').trim()
       const image = this.attachedImage
       if (!clean && !image) return false
@@ -291,45 +374,55 @@ export const useChatStore = defineStore('chat', {
         this.error = '当前模型不支持图片识别，请先切换到带“视觉”标记的模型。'
         return false
       }
-
-      let uploadedUrl = ''
-      if (image) {
-        try {
-          const uploaded = await uploadImage(image.file)
-          uploadedUrl = uploaded?.url || ''
-          if (!uploadedUrl) throw new Error('图片上传失败')
-        } catch (error) {
-          this.error = error?.message || '图片上传失败'
-          return false
-        }
-      }
-
       const model = this.selectedModel || this.session.model || ''
-      const imageUrls = uploadedUrl ? [uploadedUrl] : []
-      const userMessage = normalizeMessage({
-        id: localId(),
-        role: 'user',
-        content: clean,
-        model,
-        status: 'success',
-        imageUrls,
-        imagePreview: image?.previewUrl || '',
-        imageName: image?.name || '',
-      })
-      this.messages.push(userMessage, createAssistant(model))
-      const assistant = this.messages[this.messages.length - 1]
-      this.attachedImage = null
-      return this.runStream(assistant, (handlers, signal) => (
-        streamSessionChat(this.session.id, { content: clean, model, imageUrls }, handlers, signal)
-      ), () => {
-        this.messages = this.messages.filter((item) => (
-          toRaw(item) !== userMessage && toRaw(item) !== toRaw(assistant)
-        ))
-        if (image) this.attachedImage = image
-      })
+      const uploadRequestId = ++uploadRequestSequence
+      this.uploading = true
+      try {
+        let uploadedUrl = ''
+        if (image) {
+          try {
+            const uploaded = await uploadImage(image.file)
+            uploadedUrl = uploaded?.url || ''
+            if (!uploadedUrl) throw new Error('图片上传失败')
+          } catch (error) {
+            if (uploadRequestId === uploadRequestSequence && this.session?.id === sessionId) {
+              this.error = error?.message || '图片上传失败'
+            }
+            return false
+          }
+        }
+        if (uploadRequestId !== uploadRequestSequence || this.session?.id !== sessionId) return false
+
+        const imageUrls = uploadedUrl ? [uploadedUrl] : []
+        const userMessage = normalizeMessage({
+          id: localId(),
+          role: 'user',
+          content: clean,
+          model,
+          status: 'success',
+          imageUrls,
+          imagePreview: image?.previewUrl || '',
+          imageName: image?.name || '',
+        })
+        this.messages.push(userMessage, createAssistant(model))
+        const assistant = this.messages[this.messages.length - 1]
+        this.attachedImage = null
+        return await this.runStream(assistant, (handlers, signal) => (
+          streamSessionChat(sessionId, { content: clean, model, imageUrls }, handlers, signal)
+        ), () => {
+          if (this.session?.id !== sessionId) return
+          this.messages = this.messages.filter((item) => (
+            toRaw(item) !== userMessage && toRaw(item) !== toRaw(assistant)
+          ))
+          if (image) this.attachedImage = image
+        }, sessionId)
+      } finally {
+        if (uploadRequestId === uploadRequestSequence) this.uploading = false
+      }
     },
     async regenerate(assistantId) {
-      if (this.isStreaming || !this.session) return false
+      if (this.isStreaming || this.uploading || !this.session || this.isArchived) return false
+      const sessionId = this.session.id
       const lastAssistantIndex = this.messages.map((item) => item.role).lastIndexOf('assistant')
       const assistantIndex = this.messages.findIndex((item) => item.id === assistantId)
       if (assistantIndex < 0 || assistantIndex !== lastAssistantIndex) return false
@@ -338,14 +431,16 @@ export const useChatStore = defineStore('chat', {
       this.messages.push(createAssistant(this.selectedModel || this.session.model || ''))
       const assistant = this.messages[this.messages.length - 1]
       return this.runStream(assistant, (handlers, signal) => (
-        streamRegenerate(this.session.id, { model: this.selectedModel || this.session.model }, handlers, signal)
+        streamRegenerate(sessionId, { model: this.selectedModel || this.session.model }, handlers, signal)
       ), () => {
+        if (this.session?.id !== sessionId) return
         this.messages[assistantIndex].status = previousStatus
         this.messages = this.messages.filter((item) => toRaw(item) !== toRaw(assistant))
-      })
+      }, sessionId)
     },
     async editResend(messageId, text) {
-      if (this.isStreaming || !this.session) return false
+      if (this.isStreaming || this.uploading || !this.session || this.isArchived) return false
+      const sessionId = this.session.id
       const clean = String(text ?? '').trim()
       if (!clean) return false
       const index = this.messages.findIndex((item) => (
@@ -366,18 +461,20 @@ export const useChatStore = defineStore('chat', {
       this.messages.push(createAssistant(model))
       const assistant = this.messages[this.messages.length - 1]
       return this.runStream(assistant, (handlers, signal) => (
-        streamEdit(this.session.id, { messageId, content: clean, model, imageUrls }, handlers, signal)
+        streamEdit(sessionId, { messageId, content: clean, model, imageUrls }, handlers, signal)
       ), () => {
+        if (this.session?.id !== sessionId) return
         target.content = targetBefore.content
         target.model = targetBefore.model
         for (const entry of laterMessages) entry.item.status = entry.status
         this.messages = this.messages.filter((item) => toRaw(item) !== toRaw(assistant))
-      })
+      }, sessionId)
     },
     async handleAction(message, decision) {
       const proposal = message?.proposal
       if (!proposal || proposal.busy || proposal.status !== 'PROPOSED') return
       proposal.busy = true
+      proposal.resultJson = null
       try {
         const result = decision === 'confirm'
           ? await confirmAction(proposal.actionId)
@@ -386,7 +483,8 @@ export const useChatStore = defineStore('chat', {
         proposal.resultJson = result?.resultJson ?? null
         ElMessage.success(decision === 'confirm' ? '已确认' : '已取消')
       } catch (error) {
-        if (Number(error?.code) === 60001) proposal.status = 'EXPIRED'
+        proposal.status = nextProposalStatus(decision, error?.code)
+        proposal.resultJson = JSON.stringify({ error: error?.message || '操作失败' })
         ElMessage.error(error?.message || '操作失败')
       } finally {
         proposal.busy = false

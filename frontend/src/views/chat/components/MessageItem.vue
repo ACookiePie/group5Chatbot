@@ -64,6 +64,7 @@
           <ConfirmActionCard
             :proposal="message.proposal"
             :status="message.proposal.status || 'PROPOSED'"
+            :busy="Boolean(message.proposal.busy)"
             @confirm="emit('confirm', message)"
             @reject="emit('reject', message)"
           />
@@ -99,6 +100,7 @@ import {
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import KnowledgeRefCard from '@/components/KnowledgeRefCard.vue'
 import ConfirmActionCard from '@/components/ConfirmActionCard.vue'
+import { proposalResultText } from '../chat-utils'
 
 const props = defineProps({
   message: { type: Object, required: true },
@@ -127,17 +129,7 @@ function toolText(tool) {
   return tool.summary || (tool.durationMs ? `耗时 ${tool.durationMs} ms` : '已返回')
 }
 
-const proposalResult = computed(() => {
-  const raw = props.message.proposal?.resultJson
-  if (!raw) return ''
-  if (typeof raw === 'object') return raw.message || JSON.stringify(raw)
-  try {
-    const parsed = JSON.parse(raw)
-    return parsed?.message || raw
-  } catch {
-    return raw
-  }
-})
+const proposalResult = computed(() => proposalResultText(props.message.proposal?.resultJson))
 
 function copyContent() {
   emit('copy', props.message.content)
