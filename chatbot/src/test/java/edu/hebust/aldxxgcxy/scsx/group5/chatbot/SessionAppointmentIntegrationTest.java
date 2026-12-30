@@ -811,6 +811,33 @@ class SessionAppointmentIntegrationTest {
         assertEquals("原子编辑后", messageService.listRecent(atomicSid, 10).get(0).getContent());
     }
 
+    @Test
+    void recoverStuckStreamingMessageMarksErrorAndTerminalUpdateIsGuarded() throws Exception {
+        TestUser owner = register("stream_recover");
+        MvcResult created = mockMvc.perform(post("/api/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long sid = ((Number) data(created).get("id")).longValue();
+        ChatMessage userMsg = messageService.appendUserMessage(sid, owner.id(), "问题", "qwen-plus", null);
+        ChatMessage assistant = messageService.appendAssistantMessage(sid, owner.id(), "qwen-plus");
+
+        assertTrue(messageService.recoverStuckStreamingMessages() >= 1);
+        ChatMessage recovered = messageService.listRecent(sid, 10).stream()
+                .filter(item -> item.getId().equals(assistant.getId()))
+                .findFirst().orElseThrow();
+        assertEquals("error", recovered.getStatus());
+        assertEquals("服务重启，流式响应已中断", recovered.getErrorMsg());
+        // 已被回收为终态的消息不再允许再次写终态，返回 null 且不覆盖
+        assertEquals(null, messageService.updateAssistantMessage(sid, owner.id(), assistant.getId(),
+                "迟到内容", "success", null, 1, 1, null));
+        assertEquals("error", java.util.Objects.requireNonNull(messageService.listRecent(sid, 10).stream()
+                .filter(item -> item.getId().equals(assistant.getId())).findFirst().orElse(null)).getStatus());
+        assertNotNull(userMsg.getId());
+    }
+
     private TestUser register(String username) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -62,13 +62,15 @@ class EmittingToolCallbackTest {
                 .toolObjects(new ProposalTool())
                 .build()
                 .getToolCallbacks();
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(5).withNano(0);
         PendingAction action = new PendingAction();
         action.setId(123L);
         action.setUserId(7L);
+        action.setStatus("PROPOSED");
         action.setActionType("CREATE_APPOINTMENT");
         action.setTitle("新增预约");
         action.setPreviewJson("[{\"label\":\"会员\",\"value\":\"李明\"}]");
-        action.setExpireAt(LocalDateTime.of(2026, 12, 29, 10, 35, 0));
+        action.setExpireAt(expiresAt);
         PendingActionService pendingActionService = new PendingActionService(null, null) {
             @Override
             public PendingAction get(Long id) {
@@ -98,10 +100,51 @@ class EmittingToolCallbackTest {
         assertEquals(123L, ((Number) proposal.get("actionId")).longValue());
         assertEquals("CREATE_APPOINTMENT", proposal.get("actionType"));
         assertEquals("新增预约", proposal.get("title"));
-        assertEquals("2026-12-29T10:35:00", proposal.get("expiresAt"));
+        assertEquals(expiresAt.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")),
+                proposal.get("expiresAt"));
         List<?> fields = (List<?>) proposal.get("fields");
         assertNotNull(fields);
         assertEquals(1, fields.size());
         assertEquals("会员", ((Map<?, ?>) fields.get(0)).get("label"));
+    }
+
+    @Test
+    void doesNotEmitProposalEventWhenActionIsNotActive() {
+        ToolCallback[] callbacks = MethodToolCallbackProvider.builder()
+                .toolObjects(new ProposalTool())
+                .build()
+                .getToolCallbacks();
+
+        for (String status : List.of("EXECUTED", "REJECTED", "FAILED", "EXPIRED", "CONFIRMED")) {
+            PendingAction action = proposalAction(status, LocalDateTime.now().plusMinutes(5));
+            assertEquals(2, callWithAction(callbacks[0], action).events.size(), "状态 " + status + " 不应发确认卡片");
+        }
+        PendingAction expired = proposalAction("PROPOSED", LocalDateTime.now().minusSeconds(1));
+        assertEquals(2, callWithAction(callbacks[0], expired).events.size(), "已过期提案不应发确认卡片");
+    }
+
+    private static PendingAction proposalAction(String status, LocalDateTime expireAt) {
+        PendingAction action = new PendingAction();
+        action.setId(123L);
+        action.setUserId(7L);
+        action.setStatus(status);
+        action.setActionType("CREATE_APPOINTMENT");
+        action.setTitle("新增预约");
+        action.setPreviewJson("[{\"label\":\"会员\",\"value\":\"李明\"}]");
+        action.setExpireAt(expireAt);
+        return action;
+    }
+
+    private static CollectingSink callWithAction(ToolCallback callback, PendingAction action) {
+        PendingActionService pendingActionService = new PendingActionService(null, null) {
+            @Override
+            public PendingAction get(Long id) {
+                return Long.valueOf(123L).equals(id) ? action : null;
+            }
+        };
+        CollectingSink sink = new CollectingSink();
+        new EmittingToolCallback(callback, sink, pendingActionService)
+                .call("{\"phone\":\"13800138000\"}", new ToolContext(Map.of(ToolRegistry.CTX_USER_ID, 7L)));
+        return sink;
     }
 }

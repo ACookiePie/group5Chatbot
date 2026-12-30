@@ -107,25 +107,26 @@
 - `ChatSessionService.autoTitleIfDefault(sessionId, content)`（标题仍为「新对话」时按首句摘要，最多 20 字；`appendUserMessage`、`updateUserMessage` 已自动调用）
 - `ChatMessageService.appendUserMessage(sessionId, userId, content, model, imageUrls)`（先校验会话归属且未归档，再锁会话行分配 `seq`）
 - `ChatMessageService.appendAssistantMessage(sessionId, userId, model)`（先落 `status=streaming` 空助手消息，返回 messageId；同样校验归属/归档并串行分配 `seq`）
-- `ChatMessageService.updateAssistantMessage(sessionId, userId, messageId, content, status, errorMsg, promptTokens, completionTokens, references)`（校验会话归属、消息属于该会话且角色为 `assistant`；`status` 取 `success` / `aborted` / `error` / `superseded`）
+- `ChatMessageService.updateAssistantMessage(sessionId, userId, messageId, content, status, errorMsg, promptTokens, completionTokens, references)`（校验会话归属、消息属于该会话且角色为 `assistant`；`status` 取 `success` / `aborted` / `error` / `superseded`；仅当消息当前仍为 `streaming` 时条件更新为终态，否则返回 `null` 并跳过覆盖）
 - `ChatMessageService.updateUserMessage(sessionId, userId, messageId, content, model, imageUrls)`（校验未归档会话归属、目标为当前用户的用户消息且未被 `superseded`；更新内容/模型/图片：`imageUrls == null` 保留原图、空列表显式清空，`model == null` 或空串保留原模型；更新后刷新会话模型/更新时间，并在标题仍为默认时刷新摘要；供 2 号 `/edit` 调用）
 - `ChatMessageService.updateUserMessageAndSupersede(sessionId, userId, messageId, content, model, imageUrls)`（单事务完成更新用户消息 + 将其后消息置 `superseded`，供 2 号 `/edit` 避免两次调用间的并发追加被误替换）
+- `ChatMessageService.editAndAppendAssistant(sessionId, userId, messageId, content, model, imageUrls)`（在会话行锁单事务内更新用户消息、将其后消息置 `superseded` 并追加新的 `streaming` 助手消息；供 2 号 `/edit` 调用）
+- `ChatMessageService.startRegenerate(sessionId, userId, anchorMessageId, model)`（在会话行锁单事务内校验锚点仍是该会话最新的未替换用户消息，否则抛 `40901`；只替换锚点之后的旧助手回复并追加新的 `streaming` 助手消息；供 2 号 `/regenerate` 调用）
 - `ChatMessageService.listHistory(sessionId, userId, page, size[, includeSuperseded])`（默认过滤 `superseded`）
-- `ChatMessageService.listRecent(sessionId, limit)`（最近 N 条非 `superseded` 消息，按 id 正序）
+- `ChatMessageService.listRecent(sessionId, limit)`（最近 N 条非 `superseded` 且非 `streaming` 消息，按 id 正序返回）
 - `ChatMessageService.supersedeFrom(sessionId, afterMessageId)`（先锁会话行，校验锚点消息属于该会话后，把该消息之后的记录置 `superseded`）
+- `ChatMessageService.recoverStuckStreamingMessages()`（启动时把遗留 `streaming` 消息回收为 `error`，`@Profile("!test")` 启动任务调用）
 - `seq` 并发：追加消息时在当前事务内 `SELECT ... FOR UPDATE` 锁定会话行后再计算 `MAX(seq)+1`，同一会话的消息写入串行化
 
 ### AI 对话（2 号）
 
-所有对话接口均需登录；请求体为 JSON，响应为 `Content-Type: text/event-stream;charset=UTF-8`（SSE，事件见技术文档 6.3），并发响应头带 `Cache-Control: no-cache`、`X-Accel-Buffering: no`。**错误通道边界**：连接建立前的鉴权、参数、归属、归档、限流、模型未配置等错误返回统一 JSON `{ code, message, data: null }`（含 `40001/40100/40101/40102/40300/40301/40400/40901/42900/50300`）；SSE 建立后的模型失败、超时或内部错误通过 `error` 事件返回（`50200/50201/50000`），失败时不再发送 `done`；输入/输出合规拒答与正常完成仍走 `done`（`refused=true`）。服务端每 15 秒发送 `: ping` 注释保活，单次连接超时 300 秒。
-
-> 实现状态：本节契约已定；`/chat`、`/regenerate` 与 confirm/reject 的实现见 PR #35（待合入），`/edit` 的实现见 PR #37（stacked，待合入）。
+所有对话接口均需登录；请求体为 JSON，响应为 `Content-Type: text/event-stream;charset=UTF-8`（SSE，事件见技术文档 6.3），并发响应头带 `Cache-Control: no-cache`、`X-Accel-Buffering: no`。**错误通道边界**：连接建立前的鉴权、参数、归属、归档、限流、模型未配置等错误返回统一 JSON `{ code, message, data: null }`（含 `40001/40100/40101/40102/40300/40301/40400/40901/42900/50300`）；SSE 建立后的模型失败、超时或内部错误通过 `error` 事件返回（`50200/50201/50000`），失败时不再发送 `done`；建连后发生的状态校验等其他业务错误统一映射为 `50000`（日志保留原始 code）；输入/输出合规拒答与正常完成仍走 `done`（`refused=true`）。服务端每 15 秒发送 `: ping` 注释保活，单次连接超时 300 秒。
 
 | 方法 | 路径 | 请求体 | 说明 |
 | --- | --- | --- | --- |
 | POST | `/api/sessions/{id}/chat` | `{ content, model?, imageUrls? }` | `content` 与 `imageUrls` 至少一项非空，`content` 最长 8000 字；`imageUrls` 最多 4 张、每张 ≤5MB，只接受 `/api/upload/image` 生成的 `/uploads/` 地址，必须存在 `upload_file` 记录且归属当前用户；携带图片时模型必须具有 `vision` 能力（否则 `40001`） |
-| POST | `/api/sessions/{id}/regenerate` | `{ model? }` | 重新生成最后一条助手回复：旧助手消息置 `superseded`，复用最后一条未被替换的用户消息重新执行对话流水线；没有可复用用户消息返回 `40001`；若最后一条用户消息尚无助手回复则直接生成新回复 |
-| POST | `/api/sessions/{id}/edit` | `{ messageId, content, model?, imageUrls? }` | `messageId` 必须是当前会话中未被替换的 `role=user` 消息（否则 `40001`/`40400`/`40901`）；`content` 与解析后的图片至少一项非空，`content` 最长 8000 字；更新内容/图片并将该消息之后的消息置 `superseded`，再从该消息重新生成；`model` 省略时同下方解析顺序；`imageUrls` 省略时沿用原消息图片，传 `[]` 清空图片 |
+| POST | `/api/sessions/{id}/regenerate` | `{ model? }` | 重新生成最后一条助手回复：在会话行锁事务内确认锚点仍是最后一条未被替换的用户消息（并发 `/chat` 或再生成后锚点过期抛 `40901`，建连后按错误通道映射为 `50000`），只替换锚点之后的旧助手回复并追加新助手消息后重跑；没有可复用用户消息返回 `40001`；若最后一条用户消息尚无助手回复则直接生成新回复 |
+| POST | `/api/sessions/{id}/edit` | `{ messageId, content, model?, imageUrls? }` | `messageId` 必须是当前会话中未被替换的 `role=user` 消息：消息不存在或不属于当前用户 `40400`、角色不是用户消息 `40001`、已被替换 `40901`；`content` 与解析后的图片至少一项非空，`content` 最长 8000 字；更新内容/图片并将该消息之后的消息置 `superseded`，再在同一会话行锁事务内新增助手消息并从该消息重新生成；`model` 省略时同下方解析顺序；`imageUrls` 省略时沿用原消息图片，传 `[]` 清空图片 |
 
 图片上传当前前端一次只支持 1 张，接口层最多接收 4 张并兼容历史消息中的多图（用于后续扩展）。
 
@@ -136,10 +137,10 @@ SSE 事件（`event:` + 单行 JSON `data:`）：
 - `start`：`{ messageId, userMessageId, sessionId, model }`，建立流后立即发送；`messageId` 为本次助手消息 id（数字），`userMessageId` 为当前用户消息 id（`/chat` 为新落库的用户消息，`/regenerate`、`/edit` 为被重跑的用户消息），用于前端替换本地临时 id。
 - `delta`：`{ content }`，文本增量。
 - `tool_call`：`{ name, status: "start"|"done", args?, durationMs?, summary? }`。
-- `reference`：`{ items: [{ knowledgeId, name, summary, source }] }`。
-- `action_proposal`：`{ actionId, actionType, title, fields, expiresAt }`，`fields` 项可以是 `{ label, value }`，也可以带变更前后值 `{ label, before, after }`（`ConfirmActionCard` 两种都支持）；`expiresAt` 格式 `yyyy-MM-dd'T'HH:mm:ss`。
+- `reference`：`{ items: [{ knowledgeId, name, summary, source }] }`；`summary` 取功效（无功效时取注意事项）前 80 字。
+- `action_proposal`：`{ actionId, actionType, title, fields, expiresAt }`，`fields` 项可以是 `{ label, value }`，也可以带变更前后值 `{ label, before, after }`（`ConfirmActionCard` 两种都支持）；`expiresAt` 格式 `yyyy-MM-dd'T'HH:mm:ss`；仅当提案状态为 `PROPOSED` 且未过期时发送，幂等复用已处理/已过期提案时不发送。
 - `done`：`{ messageId, status: "success", model, promptTokens, completionTokens, latencyMs, refused, content }`；`content` 为最终落库文本（已拼接免责声明或替换为拒答文案），前端以它对齐流式增量与持久化消息；拒答也以 `done` 返回并带 `refused: true`。
-- `error`：`{ code, message }`，仅用于 SSE 建立后的错误：`50200` 模型调用失败、`50201` 模型超时、`50000` 其他内部错误；发送 `error` 后连接结束且不再发 `done`。
+- `error`：`{ code, message }`，仅用于 SSE 建立后的错误：`50200` 模型调用失败、`50201` 模型超时、`50000` 其他内部错误（含建连后的状态/归属校验失败，以及助手消息落库失败）；发送 `error` 后连接结束且不再发 `done`。中止/超时/上游报错时已生成的部分内容同样先做输出合规过滤，命中则落拒答文案并清空引用。
 
 `POST /api/assistant/actions/{id}/confirm` 成功返回 `{ actionId, status: "EXECUTED", resultJson }`；`POST /api/assistant/actions/{id}/reject` 成功返回 `{ actionId, status: "REJECTED", resultJson: null }`。`resultJson` 为 JSON 字符串；两者由 2 号 `AssistantController` 调用 `PendingActionService` 并校验归属。越权 `40301`；不存在/已过期 `60001`；重复或已处理 `60002`；执行器业务校验失败按业务 code（如 `40001`/`40400`/`409xx`），未预期异常 `50000`。`CONFIRMED`/`EXPIRED`/`FAILED` 为服务内部或错误状态，不作为成功响应 `status` 返回。
 
