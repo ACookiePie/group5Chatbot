@@ -55,11 +55,12 @@ const initialMessages = [
 
 async function openChat(page, handlers = {}) {
   const state = {
-    messages: initialMessages.map((item) => ({ ...item })),
+    messages: (handlers.initialMessages || initialMessages).map((item) => ({ ...item })),
     chatBody: null,
     editBody: null,
     confirmCount: 0,
     rejectCount: 0,
+    createdSessions: 0,
   }
   const sessionData = { ...session, ...(handlers.session || {}) }
   await page.addInitScript(() => localStorage.setItem('token', 'fixture'))
@@ -68,7 +69,7 @@ async function openChat(page, handlers = {}) {
     const path = new URL(request.url()).pathname
     if (!path.startsWith('/api/')) return route.continue()
     const method = request.method()
-    if (method === 'POST' && path === '/api/sessions/1/chat') {
+    if (method === 'POST' && /^\/api\/sessions\/\d+\/chat$/.test(path)) {
       state.chatBody = request.postDataJSON()
       if (handlers.chat) return handlers.chat({ route, state, request })
       return route.fulfill({ status: 400, json: { code: 40001, message: '参数校验失败' } })
@@ -112,7 +113,13 @@ async function openChat(page, handlers = {}) {
     if (path === '/api/settings') {
       return route.fulfill({ json: { code: 0, data: { theme: 'system', active: '', services: [] } } })
     }
+    if (method === 'POST' && path === '/api/sessions') {
+      state.createdSessions += 1
+      if (handlers.createSession) return handlers.createSession({ route, state, request })
+      return route.fulfill({ json: { code: 0, data: { ...sessionData, id: 2, title: '新对话' } } })
+    }
     if (path === '/api/sessions') {
+      if (handlers.sessions) return handlers.sessions({ route, state, request })
       return route.fulfill({ json: { code: 0, data: { list: [sessionData], total: 1, page: 1, size: 50 } } })
     }
     if (path === '/api/sessions/1') {
@@ -420,4 +427,46 @@ test('收到 error 后即使连接未关闭也立即结束生成态并提示错�
   await page.locator('.chat-composer button[aria-label="发送"]').click()
   await expect(page.locator('.chat-message.assistant').last()).toContainText('模型调用失败')
   await expectComposerIdle(page)
+})
+
+test('从其他模块返回 AI 对话时恢复原会话且不新建会话', async ({ page }) => {
+  let created = 0
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (request.method() === 'POST' && path === '/api/sessions') created += 1
+  })
+  await openChat(page)
+  await expect(page).toHaveURL(/\/chat\/1$/)
+  await page.locator('.app-nav-item:visible', { hasText: '预约管理' }).click()
+  await expect(page).toHaveURL(/\/appointments$/)
+  await page.locator('.app-nav-item:visible', { hasText: 'AI 对话' }).click()
+  await expect(page).toHaveURL(/\/chat\/1$/)
+  await expect(page.locator('.chat-message')).toHaveCount(2)
+  expect(created).toBe(0)
+})
+
+test('首次进入无会话时不新建会话，发送首条消息才创建', async ({ page }) => {
+  const state = await openChat(page, {
+    sessions: ({ route }) => route.fulfill({
+      json: { code: 0, data: { list: [], total: 0, page: 1, size: 50 } },
+    }),
+    initialMessages: [],
+    chat: ({ route }) => route.fulfill({
+      status: 200,
+      headers: sseHeaders,
+      body: sse([
+        { event: 'start', data: { messageId: 20, userMessageId: 19, sessionId: 2, model: 'qwen-plus' } },
+        { event: 'delta', data: { content: '新会话回答' } },
+        { event: 'done', data: { messageId: 20, status: 'success', model: 'qwen-plus', promptTokens: 1, completionTokens: 2, latencyMs: 5, refused: false, content: '新会话回答' } },
+      ]),
+    }),
+  })
+  await expect(page).toHaveURL(/\/chat$/)
+  await expect(page.locator('.chat-welcome')).toBeVisible()
+  expect(state.createdSessions).toBe(0)
+  await page.locator('.chat-composer textarea').fill('你好')
+  await page.locator('.chat-composer button[aria-label="发送"]').click()
+  await expect(page).toHaveURL(/\/chat\/2$/)
+  await expect(page.locator('.chat-message.assistant').last()).toContainText('新会话回答')
+  expect(state.createdSessions).toBe(1)
 })

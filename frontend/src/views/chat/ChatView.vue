@@ -264,14 +264,14 @@ function handleSessionDeleted(id) {
 async function applyRouteSession() {
   const param = route.params.sessionId
   if (!param) {
+    if (chat.session?.id) {
+      await router.replace({ name: 'chat-session', params: { sessionId: chat.session.id } })
+      return
+    }
     try {
       const result = await chat.openLatestOrCreate()
-      if (!result.session) {
-        chat.error = '新建会话失败'
-        return
-      }
+      if (!result.session) return
       if (route.params.sessionId) return
-      if (result.created) await sidebarRef.value?.refresh?.()
       await router.replace({ name: 'chat-session', params: { sessionId: result.session.id } })
     } catch (error) {
       chat.error = error?.message || '打开会话失败'
@@ -337,8 +337,16 @@ async function handleSend(text) {
   if (chat.loading || chat.uploading || chat.isArchived) return
   const value = String(text ?? draft.value ?? '')
   if (!value.trim() && !chat.attachedImage) return
+  const hadSession = Boolean(chat.session?.id)
   const accepted = await chat.send(value)
-  if (accepted) draft.value = ''
+  if (!accepted) return
+  draft.value = ''
+  if (!hadSession && chat.session?.id) {
+    sidebarRef.value?.refresh?.()
+    if (!route.params.sessionId) {
+      await router.replace({ name: 'chat-session', params: { sessionId: chat.session.id } })
+    }
+  }
 }
 
 async function ask(text) {

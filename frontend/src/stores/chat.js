@@ -153,6 +153,9 @@ export const useChatStore = defineStore('chat', {
       }
     },
     async openLatestOrCreate() {
+      if (this.session?.id) {
+        return { session: this.session, created: false }
+      }
       const data = await listSessions({ page: 1, size: 1, archived: 0 })
       const latest = data?.list?.[0]
       if (latest) {
@@ -160,8 +163,14 @@ export const useChatStore = defineStore('chat', {
         await this.openSession(latest.id)
         return { session: this.session, created: false }
       }
-      const session = await this.createNewSession()
-      return { session, created: true }
+      const archived = await listSessions({ page: 1, size: 1, archived: 1 })
+      const archivedLatest = archived?.list?.[0]
+      if (archivedLatest) {
+        if (this.isStreaming) this.stop()
+        await this.openSession(archivedLatest.id)
+        return { session: this.session, created: false }
+      }
+      return { session: null, created: false }
     },
     async createNewSession() {
       if (this.isStreaming) this.stop()
@@ -365,8 +374,7 @@ export const useChatStore = defineStore('chat', {
     },
 
     async send(text) {
-      if (this.isStreaming || this.uploading || !this.session || this.isArchived) return false
-      const sessionId = this.session.id
+      if (this.isStreaming || this.uploading || this.isArchived) return false
       const clean = String(text ?? '').trim()
       const image = this.attachedImage
       if (!clean && !image) return false
@@ -374,7 +382,7 @@ export const useChatStore = defineStore('chat', {
         this.error = '当前模型不支持图片识别，请先切换到带“视觉”标记的模型。'
         return false
       }
-      const model = this.selectedModel || this.session.model || ''
+      const model = this.selectedModel || this.session?.model || ''
       const uploadRequestId = ++uploadRequestSequence
       this.uploading = true
       try {
@@ -385,12 +393,30 @@ export const useChatStore = defineStore('chat', {
             uploadedUrl = uploaded?.url || ''
             if (!uploadedUrl) throw new Error('图片上传失败')
           } catch (error) {
-            if (uploadRequestId === uploadRequestSequence && this.session?.id === sessionId) {
+            if (uploadRequestId === uploadRequestSequence) {
               this.error = error?.message || '图片上传失败'
             }
             return false
           }
         }
+        if (uploadRequestId !== uploadRequestSequence) return false
+        if (!this.session?.id) {
+          try {
+            const session = await createSession({ model: model || undefined })
+            if (uploadRequestId !== uploadRequestSequence) return false
+            this.applySession(session)
+            this.messages = []
+            this.historyPage = 1
+            this.historyTotal = 0
+            this.error = ''
+          } catch (error) {
+            if (uploadRequestId === uploadRequestSequence) {
+              this.error = error?.message || '新建会话失败'
+            }
+            return false
+          }
+        }
+        const sessionId = this.session.id
         if (uploadRequestId !== uploadRequestSequence || this.session?.id !== sessionId) return false
 
         const imageUrls = uploadedUrl ? [uploadedUrl] : []
