@@ -215,6 +215,18 @@ textarea:focus-visible {
   width: 220px;
 }
 
+.el-select .el-select__input:focus,
+.el-select .el-select__input:focus-visible,
+.model-select .el-select__input:focus,
+.model-select .el-select__input:focus-visible {
+  outline: none;
+}
+
+.el-select__wrapper.is-focused,
+.el-select__wrapper:focus-within {
+  box-shadow: 0 0 0 1px var(--primary) inset, 0 0 0 3px var(--primary-pale);
+}
+
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -790,8 +802,8 @@ html.dark {
   }
   h2,
   .defaults,
-  article,
-  article button:first-child {
+  .service-card,
+  .service-card button:first-child {
     display: flex;
     align-items: center;
     gap: 16px;
@@ -831,17 +843,17 @@ html.dark {
     flex: 1;
     min-width: 145px;
   }
-  article {
+  .service-card {
     margin-top: 14px;
     background: var(--surface-soft);
     border-radius: 16px;
     padding: 4px 12px;
     gap: 8px;
   }
-  article:hover {
+  .service-card:hover {
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
-  article button:first-child {
+  .service-card button:first-child {
     background: none;
     border: 0;
     padding: 14px 4px;
@@ -858,12 +870,12 @@ html.dark {
     text-align: center;
     font-size: 19px;
   }
-  small {
+  .service-card small {
     display: block;
     margin-top: 6px;
     color: var(--ink-soft);
   }
-  .off button:first-child {
+  .service-card.off button:first-child {
     opacity: 0.6;
   }
 }
@@ -1043,8 +1055,22 @@ html.dark {
     width: 160px;
     max-width: 100%;
   }
-  .actions .el-button + .el-button {
+  .filters .el-button + .el-button {
     margin-left: 0;
+  }
+  header .actions {
+    justify-content: flex-end;
+    min-width: 0;
+    max-width: 100%;
+    row-gap: 10px;
+  }
+  header .actions .el-button-group {
+    flex: none;
+  }
+  header .actions .usage-range {
+    width: 300px;
+    max-width: 100%;
+    min-width: 0;
   }
   .metrics {
     grid-template-columns: repeat(auto-fit, minmax(142px, 1fr));
@@ -1087,7 +1113,8 @@ html.dark {
     color: var(--ink-soft);
     font-size: 13px;
   }
-  i {
+  .charts header i,
+  .legend > i {
     display: inline-block;
     width: 9px;
     height: 9px;
@@ -1095,7 +1122,7 @@ html.dark {
     background: var(--input-series);
     margin-right: 4px;
   }
-  .orange {
+  .charts i.orange {
     background: var(--output-series);
   }
   .plot {
@@ -1115,7 +1142,7 @@ html.dark {
     text-align: right;
     margin: -6px 0;
   }
-  svg {
+  .plot svg {
     width: 100%;
     min-width: 0;
     height: 180px;

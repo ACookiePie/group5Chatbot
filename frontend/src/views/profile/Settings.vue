@@ -287,7 +287,7 @@ function choose(model) {
               : '当前使用平台配置，可添加个人 AI 服务'
           "
         />
-        <article v-for="s in visible" :key="s.id" :class="{ off: !s.enabled }">
+        <article v-for="s in visible" :key="s.id" class="service-card" :class="{ off: !s.enabled }">
           <button @click="edit(s)">
             <b class="service-avatar">{{ s.name.slice(0, 1).toUpperCase() }}</b>
             <div>
