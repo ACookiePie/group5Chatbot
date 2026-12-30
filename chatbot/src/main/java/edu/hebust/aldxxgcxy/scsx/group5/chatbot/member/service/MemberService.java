@@ -166,6 +166,19 @@ public class MemberService {
     }
 
     @Transactional
+    public MemberResponse updateRemark(Long id, String remark) {
+        MemberEntity entity = requireMember(id);
+        String normalized = trimToEmpty(remark);
+        if (normalized.length() > 500) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "备注最多 500 个字符");
+        }
+        entity.setRemark(normalized);
+        entity.setUpdateTime(LocalDateTime.now());
+        memberMapper.updateById(entity);
+        return MemberResponse.from(entity);
+    }
+
+    @Transactional
     public void delete(Long id) {
         if (memberMapper.softDeleteAndReleasePhone(id, LocalDateTime.now()) == 0) {
             throw new BizException(ErrorCode.NOT_FOUND, "会员不存在");

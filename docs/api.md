@@ -9,7 +9,7 @@
 - 鉴权头 `Authorization: Bearer <token>`，除 `/api/auth/**`、`/api/health`、`/uploads/**` 外都要登录
 - 响应体固定 `{ "code": 0, "message": "ok", "data": ... }`，`code` 非 0 即失败，HTTP 状态与 code 对应
 - 分页请求 `page`（默认 1）、`size`（默认 20，上限 100），分页响应 `{ "list": [], "total": 0, "page": 1, "size": 20 }`
-- 时间格式 `yyyy-MM-dd HH:mm:ss`，日期 `yyyy-MM-dd`，字段 lowerCamel
+- 时间格式 `yyyy-MM-dd HH:mm:ss`，日期 `yyyy-MM-dd`，字段 lowerCamel；例外：`action_proposal.expiresAt` 使用 `yyyy-MM-dd'T'HH:mm:ss`
 - `/api/admin/**` 需要 `admin` 角色，普通用户返回 40300
 
 ## 2. 错误码
@@ -42,9 +42,9 @@
 | GET | `/api/health` | 健康检查，返回 `"up"` | 已实现 |
 | GET | `/api/models` | 可选模型列表，返回 `{ defaultModel, models:[{name,label,vision,tools}] }` | 已实现 |
 | POST | `/api/upload/image` | 图片上传，form-data 字段 `file`，校验扩展名、MIME 与文件魔数，返回 `{ url, fileId }` | 已实现 |
-| POST | `/api/assistant/actions/{id}/confirm` | 确认待确认写操作，返回 `{ actionId, status, resultJson }` | 服务已实现，Controller 由 2 号补 |
+| POST | `/api/assistant/actions/{id}/confirm` | 确认待确认写操作，返回 `{ actionId, status, resultJson }` | 已实现 |
 
-`/api/assistant/actions/{id}/reject` 由 2 号在 AssistantController 中调用 `PendingActionService.reject(id, userId)`。
+`/api/assistant/actions/{id}/reject` 由 2 号 `AssistantController` 调用 `PendingActionService.reject(id, userId)`，同样返回 `{ actionId, status, resultJson }`（取消时 `resultJson` 为 null）。确认成功 `status` 只有 `EXECUTED`，取消成功只有 `REJECTED`；`CONFIRMED` 是服务内部过渡状态，不会作为成功响应返回。`resultJson` 是 JSON **字符串**（或 `null`），不是对象。错误映射：归属不符 `40301`；不存在/已过期（含已过期但未清理的 reject）`60001`；重复或已处理 `60002`；执行器业务校验失败按其业务 code 返回（如 `40001`/`40400`/`409xx`），未预期异常 `50000`。
 
 ## 4. 公共工具能力（非 HTTP）
 
@@ -104,17 +104,44 @@
 
 - `ChatSessionService.requireOwned(id, userId)`、`requireActiveOwned(id, userId)`（归属 + 未归档）
 - `ChatSessionService.touch(sessionId, model)`（写消息后刷新 `update_time`）
-- `ChatSessionService.autoTitleIfDefault(sessionId, content)`（标题仍为「新对话」时按首句摘要，最多 20 字；`appendUserMessage` 已自动调用）
+- `ChatSessionService.autoTitleIfDefault(sessionId, content)`（标题仍为「新对话」时按首句摘要，最多 20 字；`appendUserMessage`、`updateUserMessage` 已自动调用）
 - `ChatMessageService.appendUserMessage(sessionId, userId, content, model, imageUrls)`（先校验会话归属且未归档，再锁会话行分配 `seq`）
 - `ChatMessageService.appendAssistantMessage(sessionId, userId, model)`（先落 `status=streaming` 空助手消息，返回 messageId；同样校验归属/归档并串行分配 `seq`）
 - `ChatMessageService.updateAssistantMessage(sessionId, userId, messageId, content, status, errorMsg, promptTokens, completionTokens, references)`（校验会话归属、消息属于该会话且角色为 `assistant`；`status` 取 `success` / `aborted` / `error` / `superseded`）
+- `ChatMessageService.updateUserMessage(sessionId, userId, messageId, content, model, imageUrls)`（校验未归档会话归属、目标为当前用户的用户消息且未被 `superseded`；更新内容/模型/图片：`imageUrls == null` 保留原图、空列表显式清空，`model == null` 或空串保留原模型；更新后刷新会话模型/更新时间，并在标题仍为默认时刷新摘要；供 2 号 `/edit` 调用）
+- `ChatMessageService.updateUserMessageAndSupersede(sessionId, userId, messageId, content, model, imageUrls)`（单事务完成更新用户消息 + 将其后消息置 `superseded`，供 2 号 `/edit` 避免两次调用间的并发追加被误替换）
 - `ChatMessageService.listHistory(sessionId, userId, page, size[, includeSuperseded])`（默认过滤 `superseded`）
 - `ChatMessageService.listRecent(sessionId, limit)`（最近 N 条非 `superseded` 消息，按 id 正序）
-- `ChatMessageService.supersedeFrom(sessionId, afterMessageId)`（校验锚点消息属于该会话后，把该消息之后的记录置 `superseded`）
+- `ChatMessageService.supersedeFrom(sessionId, afterMessageId)`（先锁会话行，校验锚点消息属于该会话后，把该消息之后的记录置 `superseded`）
 - `seq` 并发：追加消息时在当前事务内 `SELECT ... FOR UPDATE` 锁定会话行后再计算 `MAX(seq)+1`，同一会话的消息写入串行化
 
 ### AI 对话（2 号）
-`POST /api/sessions/{id}/chat`、`/regenerate`、`/edit`，SSE 事件见技术文档 6.3，字段待补。
+
+所有对话接口均需登录；请求体为 JSON，响应为 `Content-Type: text/event-stream;charset=UTF-8`（SSE，事件见技术文档 6.3），并发响应头带 `Cache-Control: no-cache`、`X-Accel-Buffering: no`。**错误通道边界**：连接建立前的鉴权、参数、归属、归档、限流、模型未配置等错误返回统一 JSON `{ code, message, data: null }`（含 `40001/40100/40101/40102/40300/40301/40400/40901/42900/50300`）；SSE 建立后的模型失败、超时或内部错误通过 `error` 事件返回（`50200/50201/50000`），失败时不再发送 `done`；输入/输出合规拒答与正常完成仍走 `done`（`refused=true`）。服务端每 15 秒发送 `: ping` 注释保活，单次连接超时 300 秒。
+
+> 实现状态：本节契约已定；`/chat`、`/regenerate` 与 confirm/reject 的实现见 PR #35（待合入），`/edit` 的实现见 PR #37（stacked，待合入）。
+
+| 方法 | 路径 | 请求体 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/sessions/{id}/chat` | `{ content, model?, imageUrls? }` | `content` 与 `imageUrls` 至少一项非空，`content` 最长 8000 字；`imageUrls` 最多 4 张、每张 ≤5MB，只接受 `/api/upload/image` 生成的 `/uploads/` 地址，必须存在 `upload_file` 记录且归属当前用户；携带图片时模型必须具有 `vision` 能力（否则 `40001`） |
+| POST | `/api/sessions/{id}/regenerate` | `{ model? }` | 重新生成最后一条助手回复：旧助手消息置 `superseded`，复用最后一条未被替换的用户消息重新执行对话流水线；没有可复用用户消息返回 `40001`；若最后一条用户消息尚无助手回复则直接生成新回复 |
+| POST | `/api/sessions/{id}/edit` | `{ messageId, content, model?, imageUrls? }` | `messageId` 必须是当前会话中未被替换的 `role=user` 消息（否则 `40001`/`40400`/`40901`）；`content` 与解析后的图片至少一项非空，`content` 最长 8000 字；更新内容/图片并将该消息之后的消息置 `superseded`，再从该消息重新生成；`model` 省略时同下方解析顺序；`imageUrls` 省略时沿用原消息图片，传 `[]` 清空图片 |
+
+图片上传当前前端一次只支持 1 张，接口层最多接收 4 张并兼容历史消息中的多图（用于后续扩展）。
+
+`model` 解析顺序（三个接口一致）：请求 `model` → 会话 `session.model` → 用户当前启用的个人模型服务的默认模型 → 平台 `default_model` → `.env LLM_MODEL`；`base_url`/`api_key` 优先取当前用户个人服务，其次平台配置，最后 `.env`；最终缺少任一项返回 `50300`。当前用户启用了个人模型服务时，请求模型必须是该服务关联且 `/api/models` 允许的模型，否则返回 `40001`；未启用个人服务、走平台/环境兜底时后端不强制校验 `/api/models` 列表（前端仍以该列表作为可选范围）。
+
+SSE 事件（`event:` + 单行 JSON `data:`）：
+
+- `start`：`{ messageId, userMessageId, sessionId, model }`，建立流后立即发送；`messageId` 为本次助手消息 id（数字），`userMessageId` 为当前用户消息 id（`/chat` 为新落库的用户消息，`/regenerate`、`/edit` 为被重跑的用户消息），用于前端替换本地临时 id。
+- `delta`：`{ content }`，文本增量。
+- `tool_call`：`{ name, status: "start"|"done", args?, durationMs?, summary? }`。
+- `reference`：`{ items: [{ knowledgeId, name, summary, source }] }`。
+- `action_proposal`：`{ actionId, actionType, title, fields, expiresAt }`，`fields` 项可以是 `{ label, value }`，也可以带变更前后值 `{ label, before, after }`（`ConfirmActionCard` 两种都支持）；`expiresAt` 格式 `yyyy-MM-dd'T'HH:mm:ss`。
+- `done`：`{ messageId, status: "success", model, promptTokens, completionTokens, latencyMs, refused, content }`；`content` 为最终落库文本（已拼接免责声明或替换为拒答文案），前端以它对齐流式增量与持久化消息；拒答也以 `done` 返回并带 `refused: true`。
+- `error`：`{ code, message }`，仅用于 SSE 建立后的错误：`50200` 模型调用失败、`50201` 模型超时、`50000` 其他内部错误；发送 `error` 后连接结束且不再发 `done`。
+
+`POST /api/assistant/actions/{id}/confirm` 成功返回 `{ actionId, status: "EXECUTED", resultJson }`；`POST /api/assistant/actions/{id}/reject` 成功返回 `{ actionId, status: "REJECTED", resultJson: null }`。`resultJson` 为 JSON 字符串；两者由 2 号 `AssistantController` 调用 `PendingActionService` 并校验归属。越权 `40301`；不存在/已过期 `60001`；重复或已处理 `60002`；执行器业务校验失败按业务 code（如 `40001`/`40400`/`409xx`），未预期异常 `50000`。`CONFIRMED`/`EXPIRED`/`FAILED` 为服务内部或错误状态，不作为成功响应 `status` 返回。
 
 ### 个人中心与设置（4 号）
 - GET /api/settings 返回当前用户的 theme（system/light/dark）、active（服务 ID，空串回退平台）、services 数组。PUT /api/settings 提交完整配置，返回脱敏结果。
@@ -163,6 +190,13 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 - 删除后同一手机号可重新建档。
 - AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，支持 `keyword`（姓名/手机号/标签/备注）、`level`（会员等级，可为空）、`limit`（1-10，默认 10），只读、最多返回 10 条，手机号脱敏，不返回备注。
 - `/api/members/options` 仅用于业务表单选择会员，属于登录用户可用的只读窄接口；需求 2.3 要求普通店员可查看门店会员数据，因此未放在 `/api/admin/**` 下。
+- AI 查询工具 `queryMembers`：仅管理员上下文可调用，只读、最多 20 条，手机号脱敏，不返回备注。普通用户的 AI 对话页应隐藏该工具入口或明确提示无权限，不得因此放开 `queryMembers` 的后端权限；业务表单的会员选择仍按 `/api/members/options` 处理。
+- AI 写提案工具（均仅管理员上下文可调用，不直接写库）：
+  - `proposeCreateMember`：参数为 `name`、`phone`、`gender`、`age`、`level`、`tags[]`、`remark`，生成 `actionType=CREATE_MEMBER` 的待确认操作。
+  - `proposeUpdateMemberRemark`：参数为 `memberId`、`remark`，生成 `actionType=UPDATE_MEMBER_REMARK` 的待确认操作。
+  - 两个工具成功时返回 `{ actionId, status }`。`payload_json` 保存确认执行所需参数；`preview_json` 结构为 `{ fields: [{ label, value }] }` 或 `{ fields: [{ label, before, after }] }`，新增会员的手机号在预览中脱敏。
+  - 提案阶段只做基础参数校验；手机号唯一性、会员仍存在等业务校验会在确认执行时重新检查，失败时待确认操作标记为 `FAILED`。相同上下文和参数的重复调用复用原待确认操作及其当前状态。
+  - 用户确认后由 1 号提供的 `ActionHandler` 复用 `MemberService` 执行写入，并记录 `audit_log(module=ASSISTANT, action=EXECUTE)`；确认、取消接口仍由 2 号按公共层约定接入。
 
 ### 预约与服务单（3 号）
 
