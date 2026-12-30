@@ -560,6 +560,12 @@ textarea:focus-visible {
   gap: 5px;
 }
 
+.app-nav-divider {
+  height: 1px;
+  margin: 12px 10px;
+  background: var(--sidebar-border);
+}
+
 .app-nav-item {
   position: relative;
   display: flex;

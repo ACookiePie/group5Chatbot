@@ -30,28 +30,30 @@ import { onMounted } from 'vue'
 import { fetchSettings } from '@/stores/theme'
 onMounted(() => fetchSettings().catch(() => null))
 
-const navItems = computed(() => {
-  const items = []
-  items.push({ path: '/chat', label: 'AI 对话', icon: ChatDotRound })
-  if (auth.isAdmin) {
-    items.push({ path: '/members', label: '会员档案', icon: Collection })
-    items.push({ path: '/admin/users', label: '用户管理', icon: User })
-    items.push({ path: '/admin/stats', label: '统计概览', icon: DataAnalysis })
-    items.push({ path: '/admin/config', label: '平台配置', icon: Setting })
-    items.push({ path: '/admin/audit', label: '审计日志', icon: Document })
-    items.push({ path: '/admin/rate-limit', label: '限流配置', icon: Timer })
-  }
-  items.push({ path: '/appointments', label: '预约管理', icon: Calendar })
-  items.push({ path: '/service-orders', label: '服务单管理', icon: Tickets })
-  items.push({ path: '/inventory', label: '库存管理', icon: Box })
-  items.push({ path: '/account', label: '账户设置', icon: Setting })
-  items.push(
+const navGroups = computed(() => {
+  const common = [
+    { path: '/chat', label: 'AI 对话', icon: ChatDotRound },
+    { path: '/appointments', label: '预约管理', icon: Calendar },
+    { path: '/service-orders', label: '服务单管理', icon: Tickets },
+    { path: '/inventory', label: '库存管理', icon: Box },
+    { path: '/account', label: '账户设置', icon: Setting },
     { path: '/knowledge', label: '中药知识库', icon: Collection },
     { path: '/announcements', label: '门店公告', icon: Bell },
     { path: '/usage', label: '项目用量', icon: DataLine },
     { path: '/settings', label: '偏好设置', icon: Setting },
-  )
-  return items
+  ]
+  if (!auth.isAdmin) return [common]
+  return [
+    common,
+    [
+      { path: '/members', label: '会员档案', icon: Collection },
+      { path: '/admin/users', label: '用户管理', icon: User },
+      { path: '/admin/stats', label: '统计概览', icon: DataAnalysis },
+      { path: '/admin/config', label: '平台配置', icon: Setting },
+      { path: '/admin/audit', label: '审计日志', icon: Document },
+      { path: '/admin/rate-limit', label: '限流配置', icon: Timer },
+    ],
+  ]
 })
 
 const roleLabel = computed(() => ROLE_LABELS[auth.user?.role] || '用户')
@@ -102,19 +104,22 @@ async function logout() {
       </button>
 
       <div class="app-nav-label">工作台</div>
-      <nav class="app-nav-list" aria-label="主导航">
-        <button
-          v-for="item in navItems"
-          :key="item.path"
-          type="button"
-          class="app-nav-item"
-          :class="{ active: isActive(item.path) }"
-          @click="go(item.path)"
-        >
-          <el-icon><component :is="item.icon" /></el-icon>
-          <span>{{ item.label }}</span>
-        </button>
-      </nav>
+      <template v-for="(group, index) in navGroups" :key="index">
+        <div v-if="index > 0" class="app-nav-divider" role="separator"></div>
+        <nav class="app-nav-list" :aria-label="index === 0 ? '主导航' : '管理导航'">
+          <button
+            v-for="item in group"
+            :key="item.path"
+            type="button"
+            class="app-nav-item"
+            :class="{ active: isActive(item.path) }"
+            @click="go(item.path)"
+          >
+            <el-icon><component :is="item.icon" /></el-icon>
+            <span>{{ item.label }}</span>
+          </button>
+        </nav>
+      </template>
 
       <div class="app-sidebar-spacer"></div>
 
@@ -165,19 +170,25 @@ async function logout() {
           </span>
         </button>
         <div class="app-nav-label">工作台</div>
-        <nav class="app-nav-list" aria-label="移动端主导航">
-          <button
-            v-for="item in navItems"
-            :key="item.path"
-            type="button"
-            class="app-nav-item"
-            :class="{ active: isActive(item.path) }"
-            @click="go(item.path)"
+        <template v-for="(group, index) in navGroups" :key="index">
+          <div v-if="index > 0" class="app-nav-divider" role="separator"></div>
+          <nav
+            class="app-nav-list"
+            :aria-label="index === 0 ? '移动端主导航' : '移动端管理导航'"
           >
-            <el-icon><component :is="item.icon" /></el-icon>
-            <span>{{ item.label }}</span>
-          </button>
-        </nav>
+            <button
+              v-for="item in group"
+              :key="item.path"
+              type="button"
+              class="app-nav-item"
+              :class="{ active: isActive(item.path) }"
+              @click="go(item.path)"
+            >
+              <el-icon><component :is="item.icon" /></el-icon>
+              <span>{{ item.label }}</span>
+            </button>
+          </nav>
+        </template>
         <div class="app-sidebar-spacer"></div>
         <div class="app-user-block">
           <div class="app-user-avatar">{{ initial }}</div>
