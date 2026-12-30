@@ -49,6 +49,7 @@ public class MemberProposalTool {
     ) {
         ToolContextValues context = requireContext(toolContext);
         accessGuard.requireAdmin(context.userId(), "仅管理员可生成新增会员提案");
+        requireProposalContext(context);
 
         List<String> normalizedTags = tags == null
                 ? List.of()
@@ -101,6 +102,7 @@ public class MemberProposalTool {
     ) {
         ToolContextValues context = requireContext(toolContext);
         accessGuard.requireAdmin(context.userId(), "仅管理员可生成修改会员备注提案");
+        requireProposalContext(context);
 
         UpdateMemberRemarkPayload payload = new UpdateMemberRemarkPayload(memberId, normalize(remark));
         requestValidator.validate(payload);
@@ -135,9 +137,7 @@ public class MemberProposalTool {
     }
 
     private static String preview(List<Map<String, Object>> fields) {
-        Map<String, Object> preview = new LinkedHashMap<>();
-        preview.put("fields", fields);
-        return JsonUtil.toJson(preview);
+        return JsonUtil.toJson(fields);
     }
 
     private static Map<String, Object> field(String label, Object value) {
@@ -175,6 +175,13 @@ public class MemberProposalTool {
                 contextLong(toolContext, ToolRegistry.CTX_SESSION_ID),
                 contextLong(toolContext, ToolRegistry.CTX_MESSAGE_ID)
         );
+    }
+
+    private static void requireProposalContext(ToolContextValues context) {
+        if (context.sessionId() == null || context.sessionId() <= 0
+                || context.messageId() == null || context.messageId() <= 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "待确认提案缺少会话或消息上下文");
+        }
     }
 
     private static Long contextLong(ToolContext toolContext, String key) {
