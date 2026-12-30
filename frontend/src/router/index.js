@@ -29,6 +29,18 @@ const routes = [
         component: { render: () => null },
       },
       {
+        path: 'chat',
+        name: 'chat',
+        component: () => import('@/views/chat/ChatView.vue'),
+        meta: { requiresAuth: true, title: 'AI 对话' },
+      },
+      {
+        path: 'chat/:sessionId',
+        name: 'chat-session',
+        component: () => import('@/views/chat/ChatView.vue'),
+        meta: { requiresAuth: true, title: 'AI 对话' },
+      },
+      {
         path: 'members',
         name: 'members',
         component: () => import('@/views/member/AdminMembersView.vue'),
