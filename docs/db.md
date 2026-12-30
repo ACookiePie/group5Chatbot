@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | `sys_user` | 1 号 | 用户，`username` 唯一，`pwd_version` 改密、退出、禁用时自增；每次请求按数据库当前 `role` 刷新权限 |
 | `login_log` | 1 号 | 登录日志 |
-| `user_setting` | 4 号 | 用户设置，`user_id` 唯一，`api_key_enc` 为 AES-GCM 密文，`api_key_mask` 脱敏串，`ai_services` 为 JSON，存个人 AI 服务列表与模型高级参数（`temperature`、`maxTokens`、`reasoningEffort`、`contextWindow`） |
+| `user_setting` | 4 号 | 用户设置，`user_id` 唯一，`api_key_enc` 为 AES-GCM 密文，`api_key_mask` 脱敏串，`ai_services` 为 JSON，存个人 AI 服务列表与模型高级参数（`temperature`、`maxTokens`、`reasoningEffort`、`contextWindow`）；API Key 上限按 UTF-8 字节数校验以保证密文不超过列宽 |
 | `platform_config` | 5 号维护 / 6 号读取 | 键值配置，键：`default_model`、`models`、`register_enabled`、`platform_base_url`、`platform_api_key_enc`、`platform_api_key_mask`、`token_epoch` |
 | `rate_limit_rule` | 5 号维护 / 6 号读取 | 限流规则，维度 `chat:perMinute`、`chat:perDay` |
 | `rate_request_log` | 6 号 | 分钟级滑动窗口日志，只追加，定时清理 1 小时前数据 |

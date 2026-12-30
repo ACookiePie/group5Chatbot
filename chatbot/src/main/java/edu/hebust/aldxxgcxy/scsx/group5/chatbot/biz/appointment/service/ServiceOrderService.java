@@ -75,7 +75,7 @@ public class ServiceOrderService {
         wrapper.orderByDesc(ServiceOrder::getStartTime).orderByDesc(ServiceOrder::getId);
         IPage<ServiceOrder> result = serviceOrderMapper.selectPage(new Page<>(p, s), wrapper);
         List<Long> memberIds = result.getRecords().stream().map(ServiceOrder::getMemberId).toList();
-        Map<Long, String> names = memberService.namesByIds(memberIds);
+        Map<Long, String> names = memberService.namesByIdsIncludingDeleted(memberIds);
         List<ServiceOrderResponse> list = result.getRecords().stream()
                 .map(order -> ServiceOrderResponse.from(order, names.get(order.getMemberId())))
                 .toList();
@@ -199,6 +199,6 @@ public class ServiceOrderService {
     }
 
     private String requireMemberName(Long memberId) {
-        return memberService.namesByIds(List.of(memberId)).getOrDefault(memberId, "");
+        return memberService.namesByIdsIncludingDeleted(List.of(memberId)).getOrDefault(memberId, "");
     }
 }

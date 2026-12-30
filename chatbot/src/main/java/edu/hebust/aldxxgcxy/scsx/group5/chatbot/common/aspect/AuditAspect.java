@@ -1,5 +1,6 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect;
 
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.auth.service.ClientIpResolver;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.crypto.MaskUtil;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.LoginUser;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.UserContext;
@@ -35,6 +36,7 @@ public class AuditAspect {
     private static final int MAX_ERROR_CHARS = 500;
 
     private final AuditLogRecordMapper auditLogRecordMapper;
+    private final ClientIpResolver clientIpResolver;
 
     @Around("@annotation(auditLog)")
     public Object around(ProceedingJoinPoint pjp, AuditLog auditLog) throws Throwable {
@@ -72,9 +74,7 @@ public class AuditAspect {
             if (attrs != null) {
                 HttpServletRequest request = attrs.getRequest();
                 record.setPath(request.getRequestURI());
-                String forwarded = request.getHeader("X-Forwarded-For");
-                record.setIp(forwarded == null || forwarded.isBlank()
-                        ? request.getRemoteAddr() : forwarded.split(",")[0].trim());
+                record.setIp(clientIpResolver.resolve(request));
             }
             auditLogRecordMapper.insert(record);
         } catch (Exception e) {

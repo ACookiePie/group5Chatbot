@@ -26,17 +26,18 @@ public class MemberQueryTool {
     private final MemberAiAccessGuard accessGuard;
 
     @Tool(name = "queryMembers",
-            description = "仅管理员可用。按姓名、手机号、标签或备注查询会员档案，只读不写库，最多返回 20 条。"
+            description = "仅管理员可用。按姓名、手机号、标签、备注或会员等级查询会员档案，只读不写库，最多返回 10 条。"
                     + "手机号会脱敏后返回。")
     public String queryMembers(
             @ToolParam(description = "会员姓名、手机号、标签或备注关键字，可为空") String keyword,
-            @ToolParam(description = "返回条数，1-20，默认 10") Integer limit,
+            @ToolParam(description = "会员等级，例如 金卡、普通；可为空") String level,
+            @ToolParam(description = "返回条数，1-10，默认 10") Integer limit,
             ToolContext toolContext
     ) {
         Long userId = currentUserId(toolContext);
         accessGuard.requireAdmin(userId, "仅管理员可查询会员档案");
-        int safeLimit = limit == null ? 10 : limit;
-        List<MemberEntity> members = memberService.searchForTool(keyword, safeLimit);
+        int safeLimit = Math.min(Math.max(limit == null ? 10 : limit, 1), 10);
+        List<MemberEntity> members = memberService.searchForTool(keyword, level, safeLimit);
         List<Map<String, Object>> items = new ArrayList<>();
         for (MemberEntity member : members) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -56,6 +57,10 @@ public class MemberQueryTool {
                 ? "未找到匹配的会员档案，请如实告知用户，不要编造数据。"
                 : "以上为脱敏后的只读查询结果，请勿推断或补全未返回的隐私信息。");
         return JsonUtil.toJson(result);
+    }
+
+    public String queryMembers(String keyword, Integer limit, ToolContext toolContext) {
+        return queryMembers(keyword, null, limit, toolContext);
     }
 
     private static Long currentUserId(ToolContext toolContext) {

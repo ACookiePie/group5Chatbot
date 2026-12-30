@@ -93,18 +93,29 @@ function open(r = {}) {
     ...r,
   };
 }
+function normalizedPayload(r) {
+  const payload = { ...r };
+  const keys = herb.value
+    ? ["name", "alias", "category", "nature", "meridian", "effects", "notes", "contraindication", "source", "tags"]
+    : ["title", "content"];
+  for (const key of keys) {
+    if (typeof payload[key] === "string") payload[key] = payload[key].trim();
+  }
+  return payload;
+}
 async function save(r) {
   if (busy.value) return;
+  const payload = normalizedPayload(r);
   if (
     herb.value
-      ? !r.name?.trim() || !r.source?.trim()
-      : !r.title?.trim() || !r.content?.trim()
+      ? !payload.name || !payload.source
+      : !payload.title || !payload.content
   )
     return ElMessage.warning("请填写必填项");
   busy.value = true;
   try {
-    if (r.id) await request.put(endpoint.value + "/" + r.id, r);
-    else await request.post(endpoint.value, r);
+    if (payload.id) await request.put(endpoint.value + "/" + payload.id, payload);
+    else await request.post(endpoint.value, payload);
     edit.value = null;
     await load();
     ElMessage.success("已保存");

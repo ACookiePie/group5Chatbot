@@ -29,6 +29,9 @@ public class PendingActionService {
     }
 
     public PendingAction propose(ProposeCommand cmd) {
+        if (cmd == null || cmd.userId() == null || cmd.sessionId() == null || cmd.messageId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "生成待确认提案需要用户、会话与消息上下文");
+        }
         String key = md5(cmd.userId() + "|" + cmd.sessionId() + "|" + cmd.messageId() + "|" + cmd.toolName() + "|"
                 + cmd.payloadJson());
         PendingAction existing = mapper.selectOne(new LambdaQueryWrapper<PendingAction>()

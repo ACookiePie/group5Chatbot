@@ -550,6 +550,36 @@ class SessionAppointmentIntegrationTest {
     }
 
     @Test
+    void serviceOrderKeepsMemberNameAfterMemberDeleted() throws Exception {
+        TestUser u2 = register("order_deleted_member");
+        TestMember member = createMember("历史会员");
+        String now = TimeSupport.formatDateTime(LocalDateTime.now().withNano(0));
+
+        MvcResult created = mockMvc.perform(post("/api/service-orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + u2.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJson(Map.of(
+                                "memberId", member.id(), "project", "历史服务",
+                                "serverName", "王药师", "startTime", now))))
+                .andExpect(status().isOk())
+                .andReturn();
+        long orderId = ((Number) data(created).get("id")).longValue();
+
+        memberMapper.deleteById(member.id());
+
+        mockMvc.perform(get("/api/service-orders/" + orderId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + u2.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.memberName").value("历史会员"));
+        MvcResult listed = mockMvc.perform(get("/api/service-orders")
+                        .param("memberName", "历史会员")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + u2.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(containsId(listData(listed), orderId));
+    }
+
+    @Test
     void aiToolsProposeConfirmAndMemberOptions() throws Exception {
         TestUser u2 = register("ai_user_a");
         TestMember member = createMember("测试AI会员");
@@ -598,6 +628,11 @@ class SessionAppointmentIntegrationTest {
 
         // 同名会员返回候选提示，要求模型追问 memberId
         String future = TimeSupport.formatDateTime(LocalDateTime.now().plusDays(3).withNano(0));
+        ToolContext missingContext = new ToolContext(Map.of(ToolRegistry.CTX_USER_ID, u2.id()));
+        BizException missing = assertThrows(BizException.class,
+                () -> appointmentQueryTool.proposeCreateAppointment(member.id(), null, "缺少上下文",
+                        future, "", missingContext));
+        assertEquals(ErrorCode.BAD_REQUEST, missing.getErrorCode());
         ToolContext ctx1 = new ToolContext(Map.of(ToolRegistry.CTX_USER_ID, u2.id(),
                 ToolRegistry.CTX_SESSION_ID, 1L, ToolRegistry.CTX_MESSAGE_ID, 9101L));
         BizException ambiguous = assertThrows(BizException.class,
