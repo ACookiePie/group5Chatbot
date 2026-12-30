@@ -112,6 +112,8 @@ async function save(r) {
       : !payload.title || !payload.content
   )
     return ElMessage.warning("请填写必填项");
+  if (herb.value && (payload.category || "").length > 50)
+    return ElMessage.warning("分类最多 50 个字符");
   busy.value = true;
   try {
     if (payload.id) await request.put(endpoint.value + "/" + payload.id, payload);
@@ -173,8 +175,8 @@ async function parse(e) {
         ? "缺少名称或出处"
         : names.has(item.name)
           ? "名称重复"
-          : !categories.value.includes(item.category)
-            ? "分类无效"
+          : item.category.length > 50
+            ? "分类最多 50 个字符"
             : "";
     if (!error) names.add(item.name);
     return { line: i + 2, item, error };
@@ -279,7 +281,14 @@ async function submit() {
             :label="label"
             :required="['name', 'source'].includes(k)"
           >
-            <el-select v-if="k === 'category'" v-model="edit.category"
+            <el-select
+              v-if="k === 'category'"
+              v-model="edit.category"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              placeholder="可留空或输入新分类"
               ><el-option v-for="c in categories" :key="c" :value="c"
             /></el-select>
             <el-input
