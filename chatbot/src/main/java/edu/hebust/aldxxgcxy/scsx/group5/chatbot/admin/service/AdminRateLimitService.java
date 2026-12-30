@@ -7,6 +7,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.ratelimit.RateLimitRule;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.ratelimit.RateLimitRuleMapper;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.ratelimit.RateLimitService;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -46,10 +47,16 @@ public class AdminRateLimitService {
         if (enabled == 1 && limit < 1) {
             throw new BizException(ErrorCode.BAD_REQUEST, "启用状态下限制次数必须大于 0");
         }
-        rule.setLimitCount(limit);
-        if (request.windowSeconds() != null) {
-            rule.setWindowSeconds(request.windowSeconds());
+        Integer window = request.windowSeconds() == null ? rule.getWindowSeconds() : request.windowSeconds();
+        if (window == null || window < RateLimitService.MIN_WINDOW_SECONDS
+                || window > RateLimitService.MAX_WINDOW_SECONDS) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "窗口秒数必须在 1-86400 之间");
         }
+        if (key.endsWith(":perDay") && window != RateLimitService.PER_DAY_WINDOW_SECONDS) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "按日限流窗口固定为 86400 秒");
+        }
+        rule.setLimitCount(limit);
+        rule.setWindowSeconds(window);
         rule.setEnabled(enabled);
         if (request.description() != null) {
             rule.setDescription(request.description().trim());

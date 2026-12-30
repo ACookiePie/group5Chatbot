@@ -285,6 +285,6 @@ AI 工具（5 号）：
 | --- | --- | --- |
 | GET | `/api/admin/audit` | 审计日志分页：`module`、`username`（模糊）、`success`（0/1）、`dateStart`、`dateEnd`（`yyyy-MM-dd`）、`page`、`size`；返回 `{ id, userId, username, module, action, method, path, paramsMasked, ip, success, errorMsg, durationMs, createTime }`，其中 `paramsMasked` 为写入时脱敏内容 |
 | GET | `/api/admin/rate-limits` | 限流规则列表 |
-| PUT | `/api/admin/rate-limits/{dimension}` | 更新限流规则，body `{ limitCount, windowSeconds, enabled, description? }`；`enabled=1` 时 `limitCount` 必须 ≥1，`windowSeconds` 取 1-86400；规则实时读取数据库，多实例下更新后即时生效；维度如 `chat:perMinute`、`chat:perDay`，不存在返回 `40400` |
+| PUT | `/api/admin/rate-limits/{dimension}` | 更新限流规则，body `{ limitCount, windowSeconds, enabled, description? }`；`enabled=1` 时 `limitCount` 必须 ≥1；分钟规则窗口 `windowSeconds` 取 1-86400，按日规则（`*:perDay`）固定按自然日计数、`windowSeconds` 必须为 86400（其他值返回 `40001`）；规则实时读取数据库，多实例下更新后即时生效；维度如 `chat:perMinute`、`chat:perDay`，不存在返回 `40400` |
 
 审计日志中的写操作（用户状态/角色/密码、平台配置、限流配置、库存与流水等）由 `@AuditLog` 切面写入 `audit_log`；库存与后台操作模块名分别为 `INVENTORY`、`ADMIN_USER`、`PLATFORM_CONFIG`、`RATE_LIMIT`。审计 IP 与登录日志统一使用 `ClientIpResolver`：仅请求来自 `TRUSTED_PROXIES` 时采信 `X-Forwarded-For` / `X-Real-IP`。
