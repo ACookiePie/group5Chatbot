@@ -60,25 +60,3 @@ const statusType = computed(() => {
   return map[props.status] || 'info'
 })
 </script>
-
-<style scoped>
-.action-card .head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.action-card .title {
-  font-weight: 600;
-}
-.action-card .expire {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-.action-card .ops {
-  margin-top: 10px;
-  display: flex;
-  gap: 8px;
-}
-</style>
