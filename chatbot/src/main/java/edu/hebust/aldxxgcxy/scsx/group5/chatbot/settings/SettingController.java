@@ -172,7 +172,7 @@ public class SettingController implements UserModelConfigProvider {
         if (p!=null) {
             check(p.temperature()==null || p.temperature()>=0 && p.temperature()<=2,"温度范围为 0 到 2");
             check((p.maxTokens()==null || p.maxTokens()>0 && p.maxTokens()<=32768) && (p.contextWindow()==null || p.contextWindow()>0)
-                && (p.maxTokens()==null || p.contextWindow()==null || p.maxTokens()<=p.contextWindow()),"输出或上下文长度无效");
+                && (p.maxTokens()==null || p.contextWindow()==null || p.maxTokens()<p.contextWindow()),"输出或上下文长度无效");
             check(p.reasoningEffort()==null || List.of("off","minimal","low","medium","high","xhigh","max")
                 .contains(p.reasoningEffort()),"思考等级无效");
         }

@@ -592,6 +592,101 @@ class ChatDialogIntegrationTest {
         assertTrue(gateway.requests().isEmpty());
     }
 
+    @Test
+    void abortPathAppliesOutputComplianceToPartialContent() throws Exception {
+        TestUser user = register("chat_abort_blocked");
+        long sessionId = createSession(user.token());
+        gateway.respondWith(request -> Flux.just(new ChatGatewayChunk("建议你可以一次服用5克黄芪。", 4, 2))
+                .concatWith(Flux.never()));
+        ChatRequest request = new ChatRequest();
+        request.setContent("今天天气怎么样");
+        request.setModel("qwen-plus");
+        ChatStartPlan plan = chatRunService.prepareChat(user.id(), sessionId, request);
+        TestSink sink = new TestSink();
+        chatRunService.start(plan, sink);
+        Long assistantId = jdbcTemplate.queryForObject(
+                "SELECT id FROM chat_message WHERE session_id = ? AND role = 'assistant'", Long.class, sessionId);
+        assertTrue(sink.events.stream().anyMatch(item -> "delta".equals(item.get("event"))));
+
+        sink.disconnect();
+        assertEquals("aborted", jdbcTemplate.queryForObject(
+                "SELECT status FROM chat_message WHERE id = ?", String.class, assistantId));
+        String stored = jdbcTemplate.queryForObject(
+                "SELECT content FROM chat_message WHERE id = ?", String.class, assistantId);
+        assertEquals(PromptConstants.REFUSAL + "\n\n" + PromptConstants.DISCLAIMER, stored);
+    }
+
+    @Test
+    void finishSuccessPersistenceFailureSendsErrorInsteadOfDone() throws Exception {
+        TestUser user = register("chat_save_fail");
+        long sessionId = createSession(user.token());
+        gateway.respondWith(request -> {
+            Long assistantId = ((Number) request.toolContext().get(ToolRegistry.CTX_MESSAGE_ID)).longValue();
+            jdbcTemplate.update("UPDATE chat_message SET status = 'superseded' WHERE id = ?", assistantId);
+            return Flux.just(new ChatGatewayChunk("回答。", 2, 2));
+        });
+
+        SseResult sse = chat(user, sessionId, Map.of("content", "今天天气怎么样"));
+        assertEquals(List.of("start", "delta", "error"), eventNames(sse));
+        assertEquals(ErrorCode.INTERNAL_ERROR.getCode(),
+                ((Number) event(sse, "error").get("code")).intValue());
+        assertFalse(eventNames(sse).contains("done"));
+        Map<String, Object> usage = jdbcTemplate.queryForMap(
+                "SELECT * FROM usage_log WHERE user_id = ?", user.id());
+        assertEquals("error", usage.get("status"));
+        assertEquals("助手消息保存失败", usage.get("error_msg"));
+    }
+
+    @Test
+    void regenerateStaleAnchorMapsToInternalErrorAndDoesNotSupersedeNewMessages() throws Exception {
+        gateway.respond(new ChatGatewayChunk("第一次回答。", 5, 3));
+        TestUser user = register("chat_regen_stale");
+        long sessionId = createSession(user.token());
+        chat(user, sessionId, Map.of("content", "第一问"));
+
+        ChatStartPlan stalePlan = chatRunService.prepareRegenerate(user.id(), sessionId, null);
+        gateway.respond(new ChatGatewayChunk("第二次回答。", 5, 3));
+        SseResult second = chat(user, sessionId, Map.of("content", "第二问"));
+        long secondAssistantId = ((Number) event(second, "done").get("messageId")).longValue();
+
+        TestSink sink = new TestSink();
+        chatRunService.start(stalePlan, sink);
+        assertTrue(sink.events.stream().anyMatch(item -> "error".equals(item.get("event"))));
+        Map<String, Object> error = sink.events.stream()
+                .filter(item -> "error".equals(item.get("event")))
+                .map(item -> castMap(item.get("data")))
+                .findFirst().orElseThrow();
+        assertEquals(ErrorCode.INTERNAL_ERROR.getCode(), ((Number) error.get("code")).intValue());
+        assertFalse(sink.events.stream().anyMatch(item -> "done".equals(item.get("event"))));
+        assertEquals("success", jdbcTemplate.queryForObject(
+                "SELECT status FROM chat_message WHERE id = ?", String.class, secondAssistantId));
+        assertEquals(4, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM chat_message WHERE session_id = ?", Integer.class, sessionId));
+    }
+
+    @Test
+    void referenceSummaryIsTruncatedTo80Chars() throws Exception {
+        String herbName = "验草" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String longEffects = "补气升阳".repeat(40);
+        jdbcTemplate.update("INSERT INTO herb_knowledge (name, alias, category, effects, notes, "
+                        + "contraindication, source, status, deleted, create_by, create_time, update_time) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, 1, NOW(), NOW())",
+                herbName, "", "补虚药", longEffects, "", "", "测试药典");
+        Long herbId = jdbcTemplate.queryForObject(
+                "SELECT id FROM herb_knowledge WHERE name = ?", Long.class, herbName);
+        herbIds.add(herbId);
+        gateway.respond(new ChatGatewayChunk(herbName + "补气升阳。", 20, 10));
+        TestUser user = register("chat_ref_truncate");
+        long sessionId = createSession(user.token());
+
+        SseResult sse = chat(user, sessionId, Map.of("content", herbName));
+        Map<String, Object> reference = event(sse, "reference");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) reference.get("items");
+        assertEquals(1, items.size());
+        assertEquals(longEffects.substring(0, 80), items.get(0).get("summary"));
+    }
+
     private static List<String> toolNames(List<ToolCallback> callbacks) {
         return callbacks.stream().map(callback -> callback.getToolDefinition().name()).toList();
     }

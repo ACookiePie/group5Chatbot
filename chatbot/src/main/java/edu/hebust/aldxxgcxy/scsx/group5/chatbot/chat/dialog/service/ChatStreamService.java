@@ -1,6 +1,7 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service;
 
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.ChatRequest;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.EditRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.RegenerateRequest;
 import jakarta.annotation.PreDestroy;
 import java.util.Map;
@@ -36,6 +37,11 @@ public class ChatStreamService {
 
     public SseEmitter startRegenerate(Long userId, Long sessionId, RegenerateRequest request) {
         ChatStartPlan plan = runService.prepareRegenerate(userId, sessionId, request);
+        return start(plan);
+    }
+
+    public SseEmitter startEdit(Long userId, Long sessionId, EditRequest request) {
+        ChatStartPlan plan = runService.prepareEdit(userId, sessionId, request);
         return start(plan);
     }
 

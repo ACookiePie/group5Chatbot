@@ -30,6 +30,10 @@ public class ChatImageService {
     @Value("${app.upload.dir:./uploads}")
     private String uploadDir;
 
+    /** 历史图片加载结果；bytes 为本批次实际读入的字节数，供调用方扣减预算。 */
+    public record LoadedImages(List<Media> media, long bytes) {
+    }
+
     public List<String> normalizeUrls(List<String> urls) {
         if (urls == null || urls.isEmpty()) {
             return List.of();
@@ -56,10 +60,12 @@ public class ChatImageService {
         return result;
     }
 
-    public List<Media> load(Long userId, List<String> urls, boolean strict) {
-        List<Media> media = new ArrayList<>();
+    /**
+     * 只校验 upload_file 归属与磁盘元数据（存在、路径合法、大小上限），不读取图片字节。
+     */
+    public void validate(Long userId, List<String> urls, boolean strict) {
         if (urls == null) {
-            return media;
+            return;
         }
         for (String url : urls) {
             UploadFile file = findOwned(userId, url);
@@ -70,27 +76,52 @@ public class ChatImageService {
                 continue;
             }
             try {
-                Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
-                Path target = root.resolve(file.getStoredPath() == null ? "" : file.getStoredPath()).normalize();
-                if (!target.startsWith(root) || !Files.isRegularFile(target)) {
-                    throw new IllegalStateException("image file missing");
-                }
-                if (Files.size(target) > MAX_BYTES) {
-                    throw new IllegalStateException("image too large");
-                }
-                byte[] bytes = Files.readAllBytes(target);
-                media.add(Media.builder()
-                        .mimeType(MimeTypeUtils.parseMimeType(file.getMime()))
-                        .data(bytes)
-                        .build());
+                resolveReadable(file);
             } catch (Exception e) {
-                log.warn("chat image load failed: {}", e.getMessage());
+                log.warn("chat image validate failed: {}", e.getMessage());
                 if (strict) {
                     throw new BizException(ErrorCode.BAD_REQUEST, "图片读取失败");
                 }
             }
         }
-        return media;
+    }
+
+    /**
+     * 历史消息图片加载：先按元数据判断数量与总字节预算，超限的图片直接跳过（降级为纯文本），
+     * 不会把超出预算的图片读入内存。
+     */
+    public LoadedImages loadWithin(Long userId, List<String> urls, int maxImages, long maxBytes) {
+        List<Media> media = new ArrayList<>();
+        if (urls == null || urls.isEmpty() || maxImages <= 0 || maxBytes <= 0) {
+            return new LoadedImages(media, 0);
+        }
+        long usedBytes = 0;
+        for (String url : urls) {
+            if (media.size() >= maxImages) {
+                break;
+            }
+            UploadFile file = findOwned(userId, url);
+            if (file == null) {
+                continue;
+            }
+            try {
+                Path target = resolveReadable(file);
+                long size = Files.size(target);
+                if (size > maxBytes - usedBytes) {
+                    log.warn("history image skipped, byte budget exceeded: {}", url);
+                    continue;
+                }
+                byte[] bytes = Files.readAllBytes(target);
+                usedBytes += bytes.length;
+                media.add(Media.builder()
+                        .mimeType(MimeTypeUtils.parseMimeType(file.getMime()))
+                        .data(bytes)
+                        .build());
+            } catch (Exception e) {
+                log.warn("history image load failed: {}", e.getMessage());
+            }
+        }
+        return new LoadedImages(media, usedBytes);
     }
 
     public List<String> parseStoredUrls(String json) {
@@ -99,6 +130,22 @@ public class ChatImageService {
         }
         String[] parsed = JsonUtil.parse(json, String[].class);
         return parsed == null ? List.of() : Arrays.asList(parsed);
+    }
+
+    private Path resolveReadable(UploadFile file) {
+        try {
+            Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+            Path target = root.resolve(file.getStoredPath() == null ? "" : file.getStoredPath()).normalize();
+            if (!target.startsWith(root) || !Files.isRegularFile(target)) {
+                throw new IllegalStateException("image file missing");
+            }
+            if (Files.size(target) > MAX_BYTES) {
+                throw new IllegalStateException("image too large");
+            }
+            return target;
+        } catch (Exception e) {
+            throw new IllegalStateException("image file unavailable: " + e.getMessage(), e);
+        }
     }
 
     private UploadFile findOwned(Long userId, String url) {

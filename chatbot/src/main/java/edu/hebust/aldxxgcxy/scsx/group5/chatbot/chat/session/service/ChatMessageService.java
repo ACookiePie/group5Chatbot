@@ -19,9 +19,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ChatMessageService {
@@ -30,6 +32,10 @@ public class ChatMessageService {
 
     private final ChatMessageMapper messageMapper;
     private final ChatSessionService sessionService;
+
+    /** 重新生成在会话行锁事务内完成校验、替换旧回复与落新助手消息。 */
+    public record RegenerateStart(ChatMessage userMessage, ChatMessage assistantMessage) {
+    }
 
     /**
      * 消息历史分页：按消息 id 倒序返回，前端渲染时再正序展示；默认过滤已被替换（superseded）的旧消息。
@@ -55,13 +61,13 @@ public class ChatMessageService {
     }
 
     /**
-     * 供 2 号组装上下文：取最近 limit 条未被替换的消息，按 id 正序返回。
+     * 供 2 号组装上下文：取最近 limit 条未被替换且已结束的消息，按 id 正序返回。
      */
     public List<ChatMessage> listRecent(Long sessionId, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 100));
         List<ChatMessage> desc = messageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
                 .eq(ChatMessage::getSessionId, sessionId)
-                .ne(ChatMessage::getStatus, "superseded")
+                .notIn(ChatMessage::getStatus, List.of("superseded", "streaming"))
                 .orderByDesc(ChatMessage::getId)
                 .last("LIMIT " + safeLimit));
         List<ChatMessage> asc = new ArrayList<>(desc);
@@ -101,6 +107,10 @@ public class ChatMessageService {
     public ChatMessage appendAssistantMessage(Long sessionId, Long userId, String model) {
         sessionService.requireActiveOwned(sessionId, userId);
         sessionService.lockForUpdate(sessionId);
+        return insertAssistantMessage(sessionId, userId, model);
+    }
+
+    private ChatMessage insertAssistantMessage(Long sessionId, Long userId, String model) {
         LocalDateTime now = LocalDateTime.now();
         ChatMessage msg = new ChatMessage();
         msg.setSessionId(sessionId);
@@ -119,6 +129,10 @@ public class ChatMessageService {
         return msg;
     }
 
+    /**
+     * 仅允许把仍处于 streaming 的助手消息更新为终态；已被其他操作 superseded 的消息返回 null，
+     * 调用方不得再覆盖，避免同一条用户消息出现多条可见助手回复。
+     */
     @Transactional(rollbackFor = Exception.class)
     public ChatMessage updateAssistantMessage(Long sessionId, Long userId, Long messageId, String content,
                                               String status, String errorMsg, Integer promptTokens,
@@ -138,26 +152,31 @@ public class ChatMessageService {
         if (!"assistant".equals(existing.getRole())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "只能更新助手消息");
         }
-        ChatMessage upd = new ChatMessage();
-        upd.setId(messageId);
+        LambdaUpdateWrapper<ChatMessage> upd = new LambdaUpdateWrapper<ChatMessage>()
+                .eq(ChatMessage::getId, messageId)
+                .eq(ChatMessage::getStatus, "streaming")
+                .set(ChatMessage::getStatus, finalStatus)
+                .set(ChatMessage::getUpdateTime, LocalDateTime.now());
         if (content != null) {
-            upd.setContent(content);
+            upd.set(ChatMessage::getContent, content);
         }
-        upd.setStatus(finalStatus);
         if (errorMsg != null) {
-            upd.setErrorMsg(errorMsg.length() > 500 ? errorMsg.substring(0, 500) : errorMsg);
+            upd.set(ChatMessage::getErrorMsg, errorMsg.length() > 500 ? errorMsg.substring(0, 500) : errorMsg);
         }
         if (promptTokens != null) {
-            upd.setPromptTokens(Math.max(0, promptTokens));
+            upd.set(ChatMessage::getPromptTokens, Math.max(0, promptTokens));
         }
         if (completionTokens != null) {
-            upd.setCompletionTokens(Math.max(0, completionTokens));
+            upd.set(ChatMessage::getCompletionTokens, Math.max(0, completionTokens));
         }
         if (references != null) {
-            upd.setReferencesJson(references.isEmpty() ? null : JsonUtil.toJson(references));
+            upd.set(ChatMessage::getReferencesJson, references.isEmpty() ? null : JsonUtil.toJson(references));
         }
-        upd.setUpdateTime(LocalDateTime.now());
-        messageMapper.updateById(upd);
+        int updated = messageMapper.update(null, upd);
+        if (updated == 0) {
+            log.warn("assistant message {} is no longer streaming, skip terminal status={}", messageId, finalStatus);
+            return null;
+        }
         return messageMapper.selectById(messageId);
     }
 
@@ -211,6 +230,58 @@ public class ChatMessageService {
     }
 
     /**
+     * 编辑重发：在会话行锁事务内更新用户消息、替换其后消息并落一条新的 streaming 助手消息。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage editAndAppendAssistant(Long sessionId, Long userId, Long messageId, String content,
+                                              String model, List<String> imageUrls) {
+        updateUserMessageAndSupersede(sessionId, userId, messageId, content, model, imageUrls);
+        return insertAssistantMessage(sessionId, userId, model);
+    }
+
+    /**
+     * 重新生成：在会话行锁事务内确认锚点仍是该会话最新的未替换用户消息（否则 40901），
+     * 只替换该用户消息之后的旧助手回复，并落一条新的 streaming 助手消息。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RegenerateStart startRegenerate(Long sessionId, Long userId, Long anchorMessageId, String model) {
+        sessionService.requireActiveOwned(sessionId, userId);
+        sessionService.lockForUpdate(sessionId);
+        if (anchorMessageId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "缺少要重新生成的用户消息");
+        }
+        ChatMessage anchor = messageMapper.selectById(anchorMessageId);
+        if (anchor == null || !sessionId.equals(anchor.getSessionId()) || !userId.equals(anchor.getUserId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "消息不存在");
+        }
+        if (!"user".equals(anchor.getRole())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "只能重新生成用户消息");
+        }
+        if ("superseded".equals(anchor.getStatus())) {
+            throw new BizException(ErrorCode.STATE_ERROR, "消息已被替换，不能重新生成");
+        }
+        ChatMessage latestUser = messageMapper.selectOne(new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getSessionId, sessionId)
+                .eq(ChatMessage::getRole, "user")
+                .ne(ChatMessage::getStatus, "superseded")
+                .orderByDesc(ChatMessage::getId)
+                .last("LIMIT 1"));
+        if (latestUser == null || !anchorMessageId.equals(latestUser.getId())) {
+            throw new BizException(ErrorCode.STATE_ERROR, "对话已更新，请重新生成最新消息");
+        }
+        ChatMessage superseded = new ChatMessage();
+        superseded.setStatus("superseded");
+        superseded.setUpdateTime(LocalDateTime.now());
+        messageMapper.update(superseded, new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getSessionId, sessionId)
+                .eq(ChatMessage::getRole, "assistant")
+                .gt(ChatMessage::getId, anchorMessageId)
+                .ne(ChatMessage::getStatus, "superseded"));
+        ChatMessage assistant = insertAssistantMessage(sessionId, userId, model);
+        return new RegenerateStart(anchor, assistant);
+    }
+
+    /**
      * 编辑重发 / 重新生成时把指定消息之后的消息标记为 superseded。
      */
     @Transactional(rollbackFor = Exception.class)
@@ -230,5 +301,17 @@ public class ChatMessageService {
                 .eq(ChatMessage::getSessionId, sessionId)
                 .gt(ChatMessage::getId, afterMessageId)
                 .ne(ChatMessage::getStatus, "superseded"));
+    }
+
+    /**
+     * 服务启动时回收上次进程异常退出遗留的 streaming 消息。
+     */
+    public int recoverStuckStreamingMessages() {
+        ChatMessage upd = new ChatMessage();
+        upd.setStatus("error");
+        upd.setErrorMsg("服务重启，流式响应已中断");
+        upd.setUpdateTime(LocalDateTime.now());
+        return messageMapper.update(upd, new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getStatus, "streaming"));
     }
 }
