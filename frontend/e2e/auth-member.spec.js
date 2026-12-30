@@ -11,6 +11,8 @@ test('管理员登录、筛选并完成会员档案增删改与手机号复用',
   const phone = `139${Date.now().toString().slice(-8)}`
   await page.goto('/members')
   await expect(page).toHaveURL(/\/login\?redirect=\/members$/)
+  await expect(page.getByText('本地演示管理员')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('Admin@12345')
 
   await page.getByPlaceholder('请输入用户名').fill('admin')
   await page.getByPlaceholder('请输入密码').fill('Wrong@12345')
@@ -72,6 +74,58 @@ test('管理员登录、筛选并完成会员档案增删改与手机号复用',
   await reusedRow.getByRole('button', { name: '删除', exact: true }).click()
   await page.locator('.el-message-box').getByRole('button', { name: '删除', exact: true }).click()
   await expect(reusedRow).toHaveCount(0)
+})
+
+test('会员编辑加载期间禁止并发切换并保持目标正确', async ({ page }) => {
+  await login(page, 'admin', 'admin123')
+  await expect(page).toHaveURL(/\/members$/)
+
+  const firstRow = page.locator('.member-table tbody tr').filter({ hasText: '张伟' })
+  const secondRow = page.locator('.member-table tbody tr').filter({ hasText: '李娜' })
+  await expect(firstRow).toHaveCount(1)
+  await expect(secondRow).toHaveCount(1)
+
+  let releaseFirst
+  const firstGate = new Promise((resolve) => {
+    releaseFirst = resolve
+  })
+  let firstRequestSeen = false
+  await page.route(/\/api\/admin\/members\/\d+$/, async (route) => {
+    if (!firstRequestSeen) {
+      firstRequestSeen = true
+      await firstGate
+    }
+    await route.continue()
+  })
+
+  await firstRow.getByRole('button', { name: '编辑', exact: true }).click()
+  await expect.poll(() => firstRequestSeen).toBe(true)
+  await expect(secondRow.getByRole('button', { name: '编辑', exact: true })).toBeDisabled()
+
+  releaseFirst()
+  const dialog = page.locator('.el-dialog').filter({ hasText: '编辑会员档案' })
+  const nameInput = dialog.getByPlaceholder('请输入姓名')
+  await expect(dialog).toBeVisible()
+  await expect(nameInput).toHaveValue('张伟')
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+})
+
+test('会员页深色模式表头使用深色背景', async ({ page }) => {
+  await page.route('**/api/settings', (route) => route.fulfill({
+    json: {
+      code: 0,
+      message: 'ok',
+      data: { theme: 'dark', active: '', services: [] },
+    },
+  }))
+  await login(page, 'admin', 'admin123')
+  await expect(page).toHaveURL(/\/members$/)
+  await expect(page.locator('html')).toHaveClass(/dark/)
+
+  const headerCell = page.locator('.member-table th.el-table__cell').first()
+  await expect(headerCell).toBeVisible()
+  const backgroundColor = await headerCell.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(backgroundColor).toBe('rgb(34, 54, 47)')
 })
 
 test('普通用户注册后进入账户设置，不能访问管理员会员页，并可退出', async ({ page }) => {

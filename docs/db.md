@@ -54,7 +54,7 @@
 
 登录限流查询使用 `login_log` 的 `idx_login_rate(username, ip, result, create_time)` 索引；不重建数据的已有库执行 `chatbot/src/main/resources/db/upgrade/20261229_login_rate_index.sql` 一次。
 
-标准 MySQL 部署执行 `V001__init.sql`；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，也不在启动时重建表。集成测试使用事务回滚，E2E 会写入并清理测试数据，请确认连接的是允许写入的测试/开发库。
+标准 MySQL 部署执行 `V001__init.sql`；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，也不在启动时重建表。集成测试使用事务回滚；E2E 会创建并清理可删除的会员等测试数据，但注册产生的测试用户及登录/审计等追加日志可能保留。请连接允许写入的独立测试库并定期重置测试数据。
 
 ### 个人模型与用量
 

@@ -160,13 +160,16 @@ async function saveMember() {
     remark: memberForm.remark.trim(),
   }
   saving.value = true
+  const mode = dialogMode.value
+  const memberId = editingId.value
   try {
-    if (dialogMode.value === 'create') {
+    if (mode === 'create') {
       await createMember(payload)
       ElMessage.success('会员档案已创建')
       query.page = 1
     } else {
-      await updateMember(editingId.value, payload)
+      if (memberId == null) return
+      await updateMember(memberId, payload)
       ElMessage.success('会员档案已更新')
     }
     dialogVisible.value = false
@@ -179,6 +182,8 @@ async function saveMember() {
 }
 
 async function removeMember(row) {
+  editRequestSeq += 1
+  editLoadingId.value = null
   try {
     await ElMessageBox.confirm(
       `删除后将不再显示会员“${row.name}”的档案，该手机号可重新建档。`,

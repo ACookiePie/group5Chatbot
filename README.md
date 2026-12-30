@@ -140,7 +140,7 @@ cd chatbot
 
 测试：`./mvnw test`（Windows：`mvnw.cmd test`），当前 63 个 `@Test` 集成测试。
 
-测试/E2E 直接复用 `.env` 的 MySQL 配置（`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`，见 `.env.example` 与 `docs/db.md`），不再使用 H2，也不再在启动时建表/清库。集成测试通过事务回滚，E2E 会写入/清理测试数据；请确认 `.env` 指向允许测试写入的 MySQL 测试/开发库。
+测试/E2E 直接复用 `.env` 的 MySQL 配置（`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`，见 `.env.example` 与 `docs/db.md`），不再使用 H2，也不再在启动时建表/清库。集成测试通过事务回滚；E2E 会创建并清理可删除的会员等测试数据，但注册产生的测试用户及登录/审计等追加日志可能保留。请确认 `.env` 指向允许测试写入的独立测试库，并定期重置测试数据。
 
 ### 4. 前端
 

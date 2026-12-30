@@ -12,7 +12,6 @@ const auth = useAuthStore()
 const formRef = ref()
 const loading = ref(false)
 const serverError = ref('')
-const isDemo = import.meta.env.DEV
 
 const form = reactive({
   username: '',
@@ -108,11 +107,6 @@ async function submit() {
       还没有账户？
       <router-link :to="{ name: 'register' }">创建账户</router-link>
     </p>
-
-    <div v-if="isDemo" class="demo-accounts">
-      <span>本地演示管理员</span>
-      <code>admin / Admin@12345</code>
-    </div>
   </AuthShell>
 </template>
 
@@ -127,7 +121,4 @@ async function submit() {
 .auth-switch { margin-top: 22px; color: var(--muted); text-align: center; }
 .auth-switch a { margin-left: 4px; color: var(--primary); font-weight: 700; }
 .auth-switch a:hover { color: var(--accent); }
-.demo-accounts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; padding: 12px 14px; color: var(--muted); background: var(--surface-soft); border: 1px dashed var(--line-strong); border-radius: 6px; font-size: 12px; }
-.demo-accounts span { width: 100%; color: var(--ink-soft); font-weight: 700; }
-.demo-accounts code { color: var(--primary-dark); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
 </style>

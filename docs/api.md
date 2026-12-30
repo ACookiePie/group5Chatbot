@@ -189,9 +189,8 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 - `keyword` 按字面匹配姓名、手机号、标签、备注，`%`、`_` 不作为通配符。
 - 分页响应沿用公共 `{ list, total, page, size }`。
 - 删除后同一手机号可重新建档。
-- AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，支持 `keyword`（姓名/手机号/标签/备注）、`level`（会员等级，可为空）、`limit`（1-10，默认 10），只读、最多返回 10 条，手机号脱敏，不返回备注。
+- AI 工具 `@Tool(name="queryMembers")`：仅管理员上下文可调用，支持 `keyword`（姓名/手机号/标签/备注）、`level`（会员等级，可为空）、`limit`（1-10，默认 10），只读、最多返回 10 条，手机号脱敏，不返回备注。普通用户 AI 对话页不得展示该工具入口，或应明确提示无权限。
 - `/api/members/options` 仅用于业务表单选择会员，属于登录用户可用的只读窄接口；需求 2.3 要求普通店员可查看门店会员数据，因此未放在 `/api/admin/**` 下。
-- AI 查询工具 `queryMembers`：仅管理员上下文可调用，只读、最多 20 条，手机号脱敏，不返回备注。普通用户的 AI 对话页应隐藏该工具入口或明确提示无权限，不得因此放开 `queryMembers` 的后端权限；业务表单的会员选择仍按 `/api/members/options` 处理。
 - AI 写提案工具（均仅管理员上下文可调用，不直接写库）：
   - `proposeCreateMember`：参数为 `name`、`phone`、`gender`、`age`、`level`、`tags[]`、`remark`，生成 `actionType=CREATE_MEMBER` 的待确认操作。
   - `proposeUpdateMemberRemark`：参数为 `memberId`、`remark`，生成 `actionType=UPDATE_MEMBER_REMARK` 的待确认操作。
