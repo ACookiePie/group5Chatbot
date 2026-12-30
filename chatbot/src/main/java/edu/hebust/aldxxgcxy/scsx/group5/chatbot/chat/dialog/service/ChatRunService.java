@@ -3,9 +3,11 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingActionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.ToolRegistry;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.ChatRequest;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.EditRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.RegenerateRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.entity.ChatMessage;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.entity.ChatSession;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.mapper.ChatMessageMapper;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.service.ChatMessageService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.session.service.ChatSessionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
@@ -48,12 +50,15 @@ public class ChatRunService {
 
     private static final double MIN_KNOWLEDGE_SCORE = 0.15;
     private static final int MAX_CONTENT_LENGTH = 8000;
+    private static final int MAX_REFERENCE_SUMMARY = 80;
+    private static final String INTERNAL_CHAT_ERROR = "对话处理失败，请稍后重试";
     /** 这些工具只应对管理员开放；工具自身仍会再做权限校验。 */
     private static final Set<String> ADMIN_ONLY_TOOLS = Set.of("queryMembers", "proposeCreateMember",
             "proposeUpdateMemberRemark");
 
     private final ChatSessionService sessionService;
     private final ChatMessageService messageService;
+    private final ChatMessageMapper chatMessageMapper;
     private final ModelConfigService modelConfigService;
     private final ChatModelGateway modelGateway;
     private final ChatContextBuilder contextBuilder;
@@ -80,7 +85,7 @@ public class ChatRunService {
         ModelConfig config = modelConfigService.resolve(userId,
                 effectiveRequestedModel(request.getModel(), session.getModel()));
         requireVision(config.model(), imageUrls);
-        imageService.load(userId, imageUrls, true);
+        imageService.validate(userId, imageUrls, true);
         return new ChatStartPlan(userId, sessionId, config.model(), config, content, imageUrls,
                 ChatStartPlan.Mode.CHAT, null);
     }
@@ -105,9 +110,42 @@ public class ChatRunService {
         ModelConfig config = modelConfigService.resolve(userId,
                 effectiveRequestedModel(requestedModel, session.getModel()));
         requireVision(config.model(), imageUrls);
-        imageService.load(userId, imageUrls, true);
+        imageService.validate(userId, imageUrls, true);
         return new ChatStartPlan(userId, sessionId, config.model(), config, content, imageUrls,
                 ChatStartPlan.Mode.REGENERATE, lastUser.getId());
+    }
+
+    public ChatStartPlan prepareEdit(Long userId, Long sessionId, EditRequest request) {
+        ChatSession session = sessionService.requireActiveOwned(sessionId, userId);
+        if (request == null || request.getMessageId() == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "messageId 不能为空");
+        }
+        ChatMessage target = chatMessageMapper.selectById(request.getMessageId());
+        if (target == null || !sessionId.equals(target.getSessionId()) || !userId.equals(target.getUserId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "消息不存在");
+        }
+        if (!"user".equals(target.getRole())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "只能编辑用户消息");
+        }
+        if ("superseded".equals(target.getStatus())) {
+            throw new BizException(ErrorCode.STATE_ERROR, "消息已被替换，不能编辑");
+        }
+        String content = request.getContent() == null ? "" : request.getContent();
+        List<String> imageUrls = request.getImageUrls() == null
+                ? imageService.normalizeUrls(imageService.parseStoredUrls(target.getImageUrls()))
+                : imageService.normalizeUrls(request.getImageUrls());
+        if (content.isBlank() && imageUrls.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "消息内容和图片不能同时为空");
+        }
+        if (content.length() > MAX_CONTENT_LENGTH) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "消息内容不能超过 " + MAX_CONTENT_LENGTH + " 字");
+        }
+        ModelConfig config = modelConfigService.resolve(userId,
+                effectiveRequestedModel(request.getModel(), session.getModel()));
+        requireVision(config.model(), imageUrls);
+        imageService.validate(userId, imageUrls, true);
+        return new ChatStartPlan(userId, sessionId, config.model(), config, content, imageUrls,
+                ChatStartPlan.Mode.EDIT, target.getId());
     }
 
     /** 由 SSE 服务在线程池线程调用；方法内部订阅模型流并立即返回。 */
@@ -196,7 +234,7 @@ public class ChatRunService {
             item.put("name", hit.getName());
             String summary = hit.getEffects() != null && !hit.getEffects().isBlank()
                     ? hit.getEffects() : hit.getNotes();
-            item.put("summary", summary == null ? "" : summary);
+            item.put("summary", truncate(summary == null ? "" : summary, MAX_REFERENCE_SUMMARY));
             item.put("source", hit.getSource() == null ? "" : hit.getSource());
             refs.add(item);
         }
@@ -225,8 +263,14 @@ public class ChatRunService {
         return value == null ? "" : value;
     }
 
-    private Integer contextWindow(ModelConfig config) {
-        return config == null || config.params() == null ? null : config.params().contextWindow();
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() > max ? value.substring(0, max) : value;
+    }
+
+    private record PartialOutput(String content, boolean blocked) {
     }
 
     /** 模型列表中的 tools 标记决定是否传入工具；未收录的模型按不支持工具处理，避免供应商报错。 */
@@ -303,16 +347,34 @@ public class ChatRunService {
             startNanos = System.nanoTime();
             try {
                 sessionService.requireActiveOwned(plan.sessionId(), plan.userId());
+                String effectiveContent = plan.content() == null ? "" : plan.content();
                 if (plan.mode() == ChatStartPlan.Mode.CHAT) {
                     ChatMessage userMessage = messageService.appendUserMessage(plan.sessionId(), plan.userId(),
                             plan.content(), plan.model(), plan.imageUrls());
                     this.userMessageId = userMessage.getId();
                 } else if (plan.mode() == ChatStartPlan.Mode.REGENERATE) {
-                    if (plan.anchorMessageId() == null) {
-                        throw new BizException(ErrorCode.BAD_REQUEST, "缺少要重新生成的用户消息");
+                    ChatMessageService.RegenerateStart started = messageService.startRegenerate(
+                            plan.sessionId(), plan.userId(), plan.anchorMessageId(), plan.model());
+                    this.userMessageId = started.userMessage().getId();
+                    this.assistant = started.assistantMessage();
+                    effectiveContent = started.userMessage().getContent() == null
+                            ? "" : started.userMessage().getContent();
+                    if (finished.get()) {
+                        markAbortedMessage(started.assistantMessage(), "用户中止生成");
+                        return;
                     }
-                    messageService.supersedeFrom(plan.sessionId(), plan.anchorMessageId());
+                } else if (plan.mode() == ChatStartPlan.Mode.EDIT) {
+                    if (plan.anchorMessageId() == null) {
+                        throw new BizException(ErrorCode.BAD_REQUEST, "缺少要编辑的用户消息");
+                    }
+                    ChatMessage created = messageService.editAndAppendAssistant(plan.sessionId(), plan.userId(),
+                            plan.anchorMessageId(), plan.content(), plan.model(), plan.imageUrls());
                     this.userMessageId = plan.anchorMessageId();
+                    this.assistant = created;
+                    if (finished.get()) {
+                        markAbortedMessage(created, "用户中止生成");
+                        return;
+                    }
                 } else {
                     throw new BizException(ErrorCode.BAD_REQUEST, "不支持的对话模式");
                 }
@@ -320,22 +382,40 @@ public class ChatRunService {
                     return;
                 }
 
-                boolean inputBlocked = ChatCompliance.isInputBlocked(plan.content());
+                boolean inputBlocked = ChatCompliance.isInputBlocked(effectiveContent);
                 List<Message> history = List.of();
+                String systemPrompt = "";
+                List<ToolCallback> tools = List.of();
                 if (!inputBlocked) {
-                    history = contextBuilder.build(plan.sessionId(), plan.userId(), contextWindow(plan.config()));
-                    hits = searchKnowledge(plan.content());
+                    hits = searchKnowledge(effectiveContent);
+                    systemPrompt = buildSystemPrompt(hits);
+                    if (supportsTools(plan.model())) {
+                        tools = wrapTools(sink);
+                        if (!isAdmin(plan.userId())) {
+                            tools = tools.stream()
+                                    .filter(tool -> !ADMIN_ONLY_TOOLS.contains(tool.getToolDefinition().name()))
+                                    .toList();
+                        }
+                    }
+                    if (finished.get()) {
+                        return;
+                    }
+                    history = contextBuilder.build(plan.sessionId(), plan.userId(), plan.config(),
+                            systemPrompt, tools);
                     if (finished.get()) {
                         return;
                     }
                 }
 
-                ChatMessage created = messageService.appendAssistantMessage(
-                        plan.sessionId(), plan.userId(), plan.model());
-                this.assistant = created;
-                if (finished.get()) {
-                    markAbortedMessage(created, "用户中止生成");
-                    return;
+                ChatMessage created = this.assistant;
+                if (created == null) {
+                    created = messageService.appendAssistantMessage(
+                            plan.sessionId(), plan.userId(), plan.model());
+                    this.assistant = created;
+                    if (finished.get()) {
+                        markAbortedMessage(created, "用户中止生成");
+                        return;
+                    }
                 }
                 Map<String, Object> startEvent = new LinkedHashMap<>();
                 startEvent.put("messageId", created.getId());
@@ -348,28 +428,19 @@ public class ChatRunService {
                 }
 
                 if (inputBlocked) {
-                    String refusal = ChatCompliance.refusal(ChatCompliance.isEmergency(plan.content()));
+                    String refusal = ChatCompliance.refusal(ChatCompliance.isEmergency(effectiveContent));
                     buffer.append(refusal);
                     sink.send("delta", Map.of("content", refusal));
                     finishSuccess(refusal, true, List.of(), 0, 0, false);
                     return;
                 }
 
-                List<ToolCallback> tools = List.of();
-                if (supportsTools(plan.model())) {
-                    tools = wrapTools(sink);
-                    if (!isAdmin(plan.userId())) {
-                        tools = tools.stream()
-                                .filter(tool -> !ADMIN_ONLY_TOOLS.contains(tool.getToolDefinition().name()))
-                                .toList();
-                    }
-                }
                 Map<String, Object> toolContext = new HashMap<>();
                 toolContext.put(ToolRegistry.CTX_USER_ID, plan.userId());
                 toolContext.put(ToolRegistry.CTX_SESSION_ID, plan.sessionId());
                 toolContext.put(ToolRegistry.CTX_MESSAGE_ID, created.getId());
                 ChatGatewayRequest request = new ChatGatewayRequest(plan.config(),
-                        buildSystemPrompt(hits), history, tools, toolContext);
+                        systemPrompt, history, tools, toolContext);
                 modelInvoked.set(true);
                 Disposable disposable = modelGateway.stream(request).subscribe(this::onNext, this::onError, this::onComplete);
                 subscription.set(disposable);
@@ -377,10 +448,12 @@ public class ChatRunService {
                     disposable.dispose();
                 }
             } catch (BizException e) {
-                finishError(e.getErrorCode().getCode(), e.getMessage(), modelInvoked.get());
+                log.warn("chat run rejected after SSE connected, sessionId={}, mode={}, code={}, message={}",
+                        plan.sessionId(), plan.mode(), e.getErrorCode().getCode(), e.getMessage());
+                finishError(ErrorCode.INTERNAL_ERROR.getCode(), INTERNAL_CHAT_ERROR, modelInvoked.get());
             } catch (Exception e) {
                 log.warn("chat run failed, sessionId={}, error={}", plan.sessionId(), e.getMessage(), e);
-                finishError(ErrorCode.INTERNAL_ERROR.getCode(), "对话处理失败，请稍后重试", modelInvoked.get());
+                finishError(ErrorCode.INTERNAL_ERROR.getCode(), INTERNAL_CHAT_ERROR, modelInvoked.get());
             }
         }
 
@@ -408,8 +481,17 @@ public class ChatRunService {
             int code;
             String message;
             if (throwable instanceof BizException biz) {
-                code = biz.getErrorCode().getCode();
-                message = biz.getMessage();
+                int original = biz.getErrorCode().getCode();
+                if (original == ErrorCode.LLM_ERROR.getCode() || original == ErrorCode.LLM_TIMEOUT.getCode()
+                        || original == ErrorCode.INTERNAL_ERROR.getCode()) {
+                    code = original;
+                    message = biz.getMessage();
+                } else {
+                    log.warn("model stream biz error mapped to 50000, sessionId={}, originalCode={}, message={}",
+                            plan.sessionId(), original, biz.getMessage());
+                    code = ErrorCode.INTERNAL_ERROR.getCode();
+                    message = INTERNAL_CHAT_ERROR;
+                }
             } else if (isTimeout(throwable)) {
                 code = ErrorCode.LLM_TIMEOUT.getCode();
                 message = ErrorCode.LLM_TIMEOUT.getMessage();
@@ -448,10 +530,17 @@ public class ChatRunService {
             ChatMessage message = assistant;
             if (message != null) {
                 try {
-                    messageService.updateAssistantMessage(plan.sessionId(), plan.userId(), message.getId(),
-                            finalContent, "success", null, prompt, completion, references);
+                    ChatMessage updated = messageService.updateAssistantMessage(plan.sessionId(), plan.userId(),
+                            message.getId(), finalContent, "success", null, prompt, completion, references);
+                    if (updated == null) {
+                        log.warn("assistant message {} was superseded before success save", message.getId());
+                        finishPersistenceFailure(message, prompt, completion, latency, writeUsage);
+                        return;
+                    }
                 } catch (Exception e) {
                     log.warn("save assistant message failed: {}", e.getMessage());
+                    finishPersistenceFailure(message, prompt, completion, latency, writeUsage);
+                    return;
                 }
             }
             if (writeUsage) {
@@ -474,18 +563,33 @@ public class ChatRunService {
             sink.complete();
         }
 
+        private void finishPersistenceFailure(ChatMessage message, int prompt, int completion, long latency,
+                                              boolean writeUsage) {
+            if (writeUsage) {
+                usageLogger.record(plan.userId(), plan.sessionId(), message == null ? null : message.getId(),
+                        plan.model(), prompt, completion, latency, "error", "助手消息保存失败");
+            }
+            if (!sink.isClosed()) {
+                Map<String, Object> event = new LinkedHashMap<>();
+                event.put("code", ErrorCode.INTERNAL_ERROR.getCode());
+                event.put("message", INTERNAL_CHAT_ERROR);
+                sink.send("error", event);
+            }
+            sink.complete();
+        }
+
         private void finishError(int code, String errorMessage, boolean writeUsage) {
             if (!finished.compareAndSet(false, true)) {
                 return;
             }
             long latency = latencyMs();
             ChatMessage message = assistant;
+            PartialOutput partial = sanitizePartial(buffer.toString());
             if (message != null) {
-                String partial = buffer.toString();
-                String stored = partial.isBlank() ? null : ChatCompliance.withDisclaimer(partial);
                 try {
                     messageService.updateAssistantMessage(plan.sessionId(), plan.userId(), message.getId(),
-                            stored, "error", errorMessage, promptTokens.get(), completionTokens.get(), null);
+                            partial.content(), "error", errorMessage, promptTokens.get(), completionTokens.get(),
+                            partial.blocked() ? List.of() : null);
                 } catch (Exception e) {
                     log.warn("save failed assistant message failed: {}", e.getMessage());
                 }
@@ -513,12 +617,12 @@ public class ChatRunService {
                 current.dispose();
             }
             ChatMessage message = assistant;
-            String partial = buffer.toString();
+            PartialOutput partial = sanitizePartial(buffer.toString());
             if (message != null) {
-                String stored = partial.isBlank() ? null : ChatCompliance.withDisclaimer(partial);
                 try {
                     messageService.updateAssistantMessage(plan.sessionId(), plan.userId(), message.getId(),
-                            stored, "aborted", "用户中止生成", promptTokens.get(), completionTokens.get(), null);
+                            partial.content(), "aborted", "用户中止生成", promptTokens.get(),
+                            completionTokens.get(), partial.blocked() ? List.of() : null);
                 } catch (Exception e) {
                     log.warn("save aborted assistant message failed: {}", e.getMessage());
                 }
@@ -537,6 +641,16 @@ public class ChatRunService {
             } catch (Exception e) {
                 log.warn("mark aborted assistant message failed: {}", e.getMessage());
             }
+        }
+
+        private PartialOutput sanitizePartial(String partial) {
+            if (partial == null || partial.isBlank()) {
+                return new PartialOutput(null, false);
+            }
+            if (ChatCompliance.isOutputBlocked(partial)) {
+                return new PartialOutput(ChatCompliance.refusal(false), true);
+            }
+            return new PartialOutput(ChatCompliance.withDisclaimer(partial), false);
         }
 
         private long latencyMs() {

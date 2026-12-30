@@ -5,6 +5,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingActionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.ToolRegistry;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.crypto.MaskUtil;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -88,6 +89,13 @@ public class EmittingToolCallback implements ToolCallback {
         }
         PendingAction action = pendingActionService.get(actionId);
         if (action == null) {
+            return;
+        }
+        // propose 幂等复用旧提案时会返回已处理/已过期状态，只有仍处于 PROPOSED 且未过期的提案才应推送确认卡片。
+        if (!"PROPOSED".equals(action.getStatus())) {
+            return;
+        }
+        if (action.getExpireAt() != null && action.getExpireAt().isBefore(LocalDateTime.now())) {
             return;
         }
         Long contextUserId = toolContext == null ? null : asLong(toolContext.getContext().get(ToolRegistry.CTX_USER_ID));
