@@ -7,7 +7,8 @@ public final class MaskUtil {
 
     private static final Pattern PHONE = Pattern.compile("(?<!\\d)(1[3-9]\\d)\\d{4}(\\d{4})(?!\\d)");
     private static final Pattern SECRET_FIELD = Pattern.compile(
-            "\"(password|apiKey|api_key|key|token|secret)\"\\s*:\\s*\"[^\"]*\"");
+            "\"((?:old|new|current)?password|passwd|apiKey|api_key|key|token|secret)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"",
+            Pattern.CASE_INSENSITIVE);
 
     private MaskUtil() {
     }

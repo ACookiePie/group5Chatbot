@@ -5,6 +5,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.*;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.*;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,7 @@ public class AnnouncementController {
     @GetMapping("/api/announcements")
     public R<?> visible() { return R.ok(db.queryForList(SELECT+PUBLIC+ORDER)); }
 
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @GetMapping("/api/admin/announcements")
     public R<?> all() { return R.ok(db.queryForList(SELECT+ORDER)); }
 
@@ -43,6 +45,7 @@ public class AnnouncementController {
         return new Item(trim(v.title()), trim(v.content()), v.pinned(), v.startTime(), v.endTime(), v.status());
     }
 
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @Transactional
     @AuditLog(module="ANNOUNCEMENT", action="CREATE")
     @PostMapping("/api/admin/announcements")
@@ -60,6 +63,7 @@ public class AnnouncementController {
             throw new BizException(ErrorCode.BAD_REQUEST,"请填写标题、正文并检查生效时间");
     }
 
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @Transactional
     @AuditLog(module="ANNOUNCEMENT", action="UPDATE")
     @PutMapping("/api/admin/announcements/{id}")
@@ -72,6 +76,7 @@ public class AnnouncementController {
         return R.ok();
     }
 
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @AuditLog(module="ANNOUNCEMENT", action="DELETE")
     @DeleteMapping("/api/admin/announcements/{id}")
     public R<?> delete(@PathVariable long id) {

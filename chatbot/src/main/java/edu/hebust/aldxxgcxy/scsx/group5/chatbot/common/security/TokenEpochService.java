@@ -33,4 +33,9 @@ public class TokenEpochService {
         cachedAt = System.currentTimeMillis();
         return uuid;
     }
+
+    public void invalidateCache() {
+        cached = null;
+        cachedAt = 0L;
+    }
 }

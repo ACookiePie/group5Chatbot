@@ -111,6 +111,8 @@ class AuthMemberIntegrationTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.data.token").isNotEmpty())
+                .andExpect(jsonPath("$.data.expiresAt").value(org.hamcrest.Matchers.matchesPattern(
+                        "\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")))
                 .andExpect(jsonPath("$.data.user.username").value("herbal_01"))
                 .andExpect(jsonPath("$.data.user.role").value("user"))
                 .andExpect(jsonPath("$.data.user.password").doesNotExist())
@@ -150,7 +152,9 @@ class AuthMemberIntegrationTest {
                                 {"username":"HERBAL_01","password":"Herbal123"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.token").isNotEmpty());
+                .andExpect(jsonPath("$.data.token").isNotEmpty())
+                .andExpect(jsonPath("$.data.expiresAt").value(org.hamcrest.Matchers.matchesPattern(
+                        "\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}")));
         assertThat(loginLogMapper.selectCount(new QueryWrapper<LoginLogEntity>()
                 .eq("username", "herbal_01").eq("result", 1))).isGreaterThanOrEqualTo(1);
     }
@@ -448,10 +452,14 @@ class AuthMemberIntegrationTest {
                 .andExpect(jsonPath("$.code").value(ErrorCode.CONFLICT.getCode()));
 
         String token = login("admin", "admin123");
-        tokenEpochService.rotate();
-        mockMvc.perform(get("/api/user/me").header("Authorization", "Bearer " + token))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value(ErrorCode.TOKEN_EXPIRED.getCode()));
+        try {
+            tokenEpochService.rotate();
+            mockMvc.perform(get("/api/user/me").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value(ErrorCode.TOKEN_EXPIRED.getCode()));
+        } finally {
+            tokenEpochService.invalidateCache();
+        }
     }
 
     @Test
@@ -851,6 +859,23 @@ class AuthMemberIntegrationTest {
                 .orderByDesc("id")
                 .last("LIMIT 1"));
         assertThat(latest.getIp()).isEqualTo("192.168.1.50");
+    }
+
+    @Test
+    void initializerTreatsDisabledOnlyAdminAsAbsent() throws Exception {
+        UserEntity original = findUser("admin");
+        int previousVersion = original.getPwdVersion();
+        original.setStatus(0);
+        userMapper.updateById(original);
+
+        appInitializer.run(new DefaultApplicationArguments(new String[0]));
+
+        UserEntity restored = findUser("admin");
+        assertThat(restored).isNotNull();
+        assertThat(restored.getRole()).isEqualTo("admin");
+        assertThat(restored.getStatus()).isEqualTo(1);
+        assertThat(restored.getPwdVersion()).isEqualTo(previousVersion + 1);
+        assertThat(passwordEncoder.matches("Admin@12345", restored.getPassword())).isTrue();
     }
 
     @Test

@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
@@ -173,7 +174,8 @@ public class AuthService {
 
     private AuthResponse issueAuthResponse(UserEntity user) {
         JwtTokenService.IssuedToken issued = jwtTokenService.issue(user);
-        return new AuthResponse(issued.token(), issued.expiresAt(), UserResponse.from(user));
+        LocalDateTime expiresAt = LocalDateTime.ofInstant(issued.expiresAt(), ZoneId.systemDefault());
+        return new AuthResponse(issued.token(), expiresAt, UserResponse.from(user));
     }
 
     private static String normalizeUsername(String username) {
