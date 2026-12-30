@@ -16,6 +16,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -44,6 +47,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<R<Void>> handleParam(Exception e) {
         log.debug("request parameter validation failed: {}", e.getMessage());
         return ResponseEntity.status(400).body(R.fail(ErrorCode.BAD_REQUEST));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<R<Void>> handleUploadTooLarge(MaxUploadSizeExceededException e) {
+        log.debug("upload size exceeded: {}", e.getMessage());
+        return ResponseEntity.status(400).body(R.fail(ErrorCode.BAD_REQUEST.getCode(), "图片不能超过 5MB"));
+    }
+
+    @ExceptionHandler({MultipartException.class, MissingServletRequestPartException.class})
+    public ResponseEntity<R<Void>> handleMultipart(Exception e) {
+        log.debug("multipart request invalid: {}", e.getMessage());
+        return ResponseEntity.status(400).body(R.fail(ErrorCode.BAD_REQUEST.getCode(), "上传请求无效或缺少文件"));
     }
 
     @ExceptionHandler(AccessDeniedException.class)

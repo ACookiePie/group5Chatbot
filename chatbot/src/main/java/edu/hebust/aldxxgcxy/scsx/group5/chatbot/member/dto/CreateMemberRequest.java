@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.InputText;
 
 import java.util.List;
 
@@ -33,4 +34,11 @@ public record CreateMemberRequest(
         @Size(max = 500, message = "备注最多 500 个字符")
         String remark
 ) {
+    public CreateMemberRequest {
+        name = InputText.clean(name);
+        phone = InputText.clean(phone);
+        gender = InputText.clean(gender);
+        level = InputText.clean(level);
+        remark = InputText.clean(remark);
+    }
 }

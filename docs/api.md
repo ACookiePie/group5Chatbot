@@ -41,7 +41,7 @@
 | --- | --- | --- | --- |
 | GET | `/api/health` | 健康检查，返回 `"up"` | 已实现 |
 | GET | `/api/models` | 可选模型列表，返回 `{ defaultModel, models:[{name,label,vision,tools}] }` | 已实现 |
-| POST | `/api/upload/image` | 图片上传，form-data 字段 `file`，校验扩展名、MIME 与文件魔数，返回 `{ url, fileId }` | 已实现 |
+| POST | `/api/upload/image` | 图片上传，form-data 字段 `file`，校验扩展名、MIME 与文件魔数，超过 5MB 或缺少 `file` 返回 `40001`；`original_name` 超过 255 字符时截断，写盘或落库失败会清理已写文件；返回 `{ url, fileId }` | 已实现 |
 | POST | `/api/assistant/actions/{id}/confirm` | 确认待确认写操作，返回 `{ actionId, status, resultJson }` | 已实现 |
 
 `/api/assistant/actions/{id}/reject` 由 2 号 `AssistantController` 调用 `PendingActionService.reject(id, userId)`，同样返回 `{ actionId, status, resultJson }`（取消时 `resultJson` 为 null）。确认成功 `status` 只有 `EXECUTED`，取消成功只有 `REJECTED`；`CONFIRMED` 是服务内部过渡状态，不会作为成功响应返回。`resultJson` 是 JSON **字符串**（或 `null`），不是对象。错误映射：归属不符 `40301`；不存在/已过期（含已过期但未清理的 reject）`60001`；重复或已处理 `60002`；执行器业务校验失败按其业务 code 返回（如 `40001`/`40400`/`409xx`），未预期异常 `50000`。
@@ -196,7 +196,8 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
   - `proposeCreateMember`：参数为 `name`、`phone`、`gender`、`age`、`level`、`tags[]`、`remark`，生成 `actionType=CREATE_MEMBER` 的待确认操作。
   - `proposeUpdateMemberRemark`：参数为 `memberId`、`remark`，生成 `actionType=UPDATE_MEMBER_REMARK` 的待确认操作。
   - 两个工具成功时返回 `{ actionId, status }`。`payload_json` 保存确认执行所需参数；`preview_json` 固定为数组 `[{ label, value }]` 或 `[{ label, before, after }]`，对应 `action_proposal` 事件的 `fields`，新增会员的手机号在预览中脱敏。
-  - 写提案上下文必须同时包含 `userId`、`sessionId`、`messageId`，缺失时不生成提案；幂等键由用户、会话、消息、工具名和参数共同生成，相同上下文和参数的重复调用复用原待确认操作及其当前状态。
+  - 写提案上下文必须同时包含 `userId`、`sessionId`、`messageId`，缺失时返回 `40001`（`MSG_MISSING_CONTEXT`）且不生成提案；幂等键由用户、会话、消息、工具名和参数共同生成，相同上下文和参数的重复调用复用原待确认操作及其当前状态。
+  - `name`、`phone` 先去除首尾空白再校验（姓名 2-50 字符、11 位手机号），HTTP 与 AI 提案路径一致；更新时 `age` 等可空字段传 `null` 会清空原值并落库。
   - 提案阶段校验基础字段，修改备注时还会先检查会员存在；手机号唯一性、标签英文逗号等完整业务规则在确认执行时重新检查，失败时待确认操作标记为 `FAILED`。
   - 用户确认后由 1 号提供的 `ActionHandler` 复用 `MemberService` 执行写入，并记录 `audit_log(module=ASSISTANT, action=EXECUTE)`；确认、取消接口仍由 2 号按公共层约定接入。
   - `AssistantController#confirm` 必须按接口约定仅返回 `{ actionId, status, resultJson }`，不得直接返回 `PendingAction` 实体，因为其 `payload_json` 可能包含新增会员的完整手机号。
@@ -224,7 +225,7 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 
 - 预约与服务单为门店共享数据，登录用户均可读写（符合需求 2.3）；`memberName` 通过 1 号 `MemberService` 只读回填，不再直接查询 `member` 表；`memberName` 模糊筛选与 `MemberService` 统一按字面匹配（`%`、`_` 不作为通配符）。
 - `appointTime` / `startTime` 支持 `yyyy-MM-dd HH:mm:ss`，并兼容 ISO 本地时间 `yyyy-MM-ddTHH:mm:ss`（不接受时区后缀）。
-- 状态更新使用条件更新（`UPDATE ... WHERE id = ? AND status = 当前状态`），并发流转冲突时按 `40901` 处理。
+- 状态更新、全量修改与删除均使用带状态条件的原子 SQL（`WHERE id = ? AND status ...`），检查影响行数，并发流转冲突时按 `40901` 处理。
 - 前端预约 / 服务单表单通过 `GET /api/members/options` 的会员选择器选择会员，不再手填会员 ID。
 
 ### 库存（5 号）
@@ -233,7 +234,7 @@ title（最多 100 字符）与 content 必填，pinned 默认 false，status �
 | --- | --- | --- |
 | GET | `/api/inventory` | 库存列表：`keyword`（药材名/规格模糊）、`status`（0 停用 / 1 正常）、`lowStockOnly`（true 仅低库存，即 `quantity <= safe_stock`）、`page`、`size`（默认 1/20，上限 100）；按更新时间倒序 |
 | GET | `/api/inventory/{id}` | 库存详情，不存在或已删除 `40400` |
-| POST | `/api/inventory` | 新增库存条目，body `{ name, spec?, unit?, quantity?, safeStock, location?, status? }`；`quantity` 为初始数量（缺省 0，大于 0 时自动生成一条 `IN` 流水「期初入库」）；名称 + 规格唯一（含已删除记录），冲突 `40900` |
+| POST | `/api/inventory` | 新增库存条目，body `{ name, spec?, unit?, quantity?, safeStock, location?, status? }`；`quantity` 为初始数量（缺省 0，大于 0 时自动生成一条 `IN` 流水「期初入库」）；停用条目（`status=0`）同时传 `quantity>0` 返回 `40001`；名称 + 规格唯一（含已删除记录），冲突 `40900` |
 | PUT | `/api/inventory/{id}` | 修改条目基础信息，body `{ name, spec?, unit?, safeStock, location?, status? }`；**不允许直接改数量**，数量只能通过流水驱动；同名同规格冲突 `40900` |
 | DELETE | `/api/inventory/{id}` | 逻辑删除条目；名称 + 规格唯一约束不释放（删除后同名同规格仍不可新建） |
 | GET | `/api/inventory-flows` | 流水查询：`itemId`、`flowType`（IN/OUT/ADJUST）、`dateStart`、`dateEnd`（`yyyy-MM-dd`，按流水时间闭区间）、`page`、`size`；按时间倒序 |
@@ -250,7 +251,7 @@ AI 工具（5 号）：
 | 工具名 | actionType | 说明 |
 | --- | --- | --- |
 | `queryInventory` | - | 只读查询库存：`name`（关键字）、`lowStockOnly`；最多 20 条，返回 `{ rows, items, note }`，每条含是否低库存 |
-| `proposeInventoryFlow` | `INVENTORY_FLOW` | 生成库存流水待确认提案：`itemId` 或 `itemName`（+ 可选 `spec`）、`flowType`、`quantity`、`remark?`；返回 `{ actionId, status: "PROPOSED" }`，确认后由 `InventoryFlowHandler` 复用 `InventoryFlowService.createFlow` 写库 |
+| `proposeInventoryFlow` | `INVENTORY_FLOW` | 生成库存流水待确认提案：`itemId` 或 `itemName`（+ 可选 `spec`）、`flowType`、`quantity`、`remark?`；要求 `ToolContext` 含 `userId`、`sessionId`、`messageId`，缺失返回 `40001`；返回 `{ actionId, status: "PROPOSED" }`，确认后由 `InventoryFlowHandler` 复用 `InventoryFlowService.createFlow` 写库 |
 
 ### 管理后台（5 号）
 

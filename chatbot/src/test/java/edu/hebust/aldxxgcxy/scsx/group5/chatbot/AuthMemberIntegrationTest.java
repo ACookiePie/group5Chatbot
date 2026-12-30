@@ -369,6 +369,64 @@ class AuthMemberIntegrationTest {
     }
 
     @Test
+    void memberUpdateClearsNullableAgeAndValidatesTrimmedFields() throws Exception {
+        String adminToken = login("admin", "admin123");
+        MvcResult created = mockMvc.perform(post("/api/admin/members")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"清空测试会员","phone":"13900004444","gender":"男","age":34,"level":"金卡","remark":"初始备注"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long id = ((Number) JsonPath.read(created.getResponse().getContentAsString(), "$.data.id")).longValue();
+
+        MvcResult updated = mockMvc.perform(put("/api/admin/members/" + id)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":" 清空测试改名 ","phone":" 13900004444 ","gender":"","age":null,"level":"","tags":[],"remark":null}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("清空测试改名"))
+                .andExpect(jsonPath("$.data.phone").value("13900004444"))
+                .andReturn();
+        Object age = JsonPath.read(updated.getResponse().getContentAsString(), "$.data.age");
+        assertThat(age).isNull();
+        MemberEntity stored = memberMapper.selectById(id);
+        assertThat(stored.getAge()).isNull();
+        assertThat(stored.getRemark()).isEmpty();
+        assertThat(stored.getName()).isEqualTo("清空测试改名");
+
+        MvcResult fetched = mockMvc.perform(get("/api/admin/members/" + id)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("清空测试改名"))
+                .andExpect(jsonPath("$.data.phone").value("13900004444"))
+                .andExpect(jsonPath("$.data.remark").value(""))
+                .andReturn();
+        assertThat((Object) JsonPath.read(fetched.getResponse().getContentAsString(), "$.data.age")).isNull();
+
+        mockMvc.perform(put("/api/admin/members/" + id)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":" 张 ","phone":"13900004444"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
+
+        mockMvc.perform(post("/api/admin/members")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":" 张 ","phone":"13900005555"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
+    }
+
+    @Test
     void duplicatePhoneAndValidationAreRejected() throws Exception {
         String adminToken = login("admin", "admin123");
 
@@ -662,6 +720,19 @@ class AuthMemberIntegrationTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(error -> assertThat(((BizException) error).getErrorCode())
                         .isEqualTo(ErrorCode.BAD_REQUEST));
+        assertThatThrownBy(() -> memberProposalTool.proposeCreateMember(
+                " 张 ",
+                "13900005556",
+                "",
+                null,
+                "",
+                List.of(),
+                "",
+                adminContext
+        ))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> assertThat(((BizException) error).getErrorCode())
+                        .isEqualTo(ErrorCode.BAD_REQUEST));
         assertThatThrownBy(() -> memberProposalTool.proposeUpdateMemberRemark(999999L, "备注", adminContext))
                 .isInstanceOf(BizException.class)
                 .satisfies(error -> assertThat(((BizException) error).getErrorCode())
@@ -670,6 +741,22 @@ class AuthMemberIntegrationTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(error -> assertThat(((BizException) error).getErrorCode())
                         .isEqualTo(ErrorCode.BAD_REQUEST));
+        ToolContext missingUserContext = new ToolContext(Map.of("sessionId", 11L, "messageId", 21L));
+        assertThatThrownBy(() -> memberProposalTool.proposeCreateMember(
+                "缺少用户上下文",
+                "13900005555",
+                "",
+                null,
+                "",
+                List.of(),
+                "",
+                missingUserContext
+        ))
+                .isInstanceOf(BizException.class)
+                .satisfies(error -> {
+                    assertThat(((BizException) error).getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST);
+                    assertThat(error.getMessage()).contains(PendingActionService.MSG_MISSING_CONTEXT);
+                });
         ToolContext missingContext = new ToolContext(Map.of("userId", admin.getId()));
         assertThatThrownBy(() -> memberProposalTool.proposeCreateMember(
                 "缺少上下文",

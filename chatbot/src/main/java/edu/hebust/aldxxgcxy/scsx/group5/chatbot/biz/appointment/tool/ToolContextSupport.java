@@ -1,5 +1,6 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.tool;
 
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingActionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.ToolRegistry;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
@@ -35,7 +36,7 @@ final class ToolContextSupport {
     static Long requireUserId(ToolContext toolContext) {
         Long userId = longValue(toolContext, ToolRegistry.CTX_USER_ID);
         if (userId == null) {
-            throw new BizException(ErrorCode.UNAUTHORIZED, "缺少用户上下文，无法生成待确认提案");
+            throw new BizException(ErrorCode.BAD_REQUEST, PendingActionService.MSG_MISSING_CONTEXT);
         }
         return userId;
     }
