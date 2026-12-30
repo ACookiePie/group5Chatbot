@@ -18,6 +18,7 @@ const form = reactive({
   password: '',
 })
 
+// 登录仅校验必填：内置账号密码可能短于注册策略的最小长度，长度上限由输入框 maxlength 与后端校验
 const rules = {
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
@@ -25,7 +26,6 @@ const rules = {
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
-    { min: 8, max: 64, message: '密码长度为 8-64 位', trigger: 'blur' },
   ],
 }
 

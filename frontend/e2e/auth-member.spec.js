@@ -178,3 +178,9 @@ test('移动端管理员页面导航可用且无横向溢出', async ({ page }) 
   }))
   expect(accountDimensions.scrollWidth).toBeLessThanOrEqual(accountDimensions.clientWidth)
 })
+
+test('内置短密码账号可通过登录页正常登录', async ({ page }) => {
+  await login(page, 'wang', '123456')
+  await expect(page).toHaveURL(/\/account$/)
+  await expect(page.getByRole('heading', { name: '账户设置', level: 1 })).toBeVisible()
+})
