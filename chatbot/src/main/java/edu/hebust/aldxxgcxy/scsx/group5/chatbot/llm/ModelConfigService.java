@@ -6,11 +6,13 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.platform.PlatformConfigService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
 import java.util.List;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
 
+@Slf4j
 @Service
 public class ModelConfigService {
 
@@ -87,8 +89,19 @@ public class ModelConfigService {
         if (isBlank(json)) {
             return List.of();
         }
-        return JsonUtil.parseList(json, new TypeReference<List<ModelInfo>>() {
-        });
+        try {
+            List<ModelInfo> models = JsonUtil.parseListStrict(json, new TypeReference<List<ModelInfo>>() {
+            });
+            if (models == null) {
+                return List.of();
+            }
+            return models.stream()
+                    .filter(item -> item != null && item.name() != null && !item.name().isBlank())
+                    .toList();
+        } catch (Exception e) {
+            log.error("platform_config.models 解析失败: {}", e.getMessage());
+            throw new BizException(ErrorCode.STATE_ERROR, "平台模型目录配置格式错误，请联系管理员检查平台配置");
+        }
     }
 
     private boolean isBlank(String value) {

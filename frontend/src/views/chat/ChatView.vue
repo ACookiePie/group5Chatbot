@@ -46,6 +46,20 @@
         </div>
       </header>
 
+      <div v-if="modelsError" class="chat-models-error" role="alert">
+        <span>模型列表加载失败：{{ modelsError }}</span>
+        <el-button size="small" :loading="modelsLoading" @click="loadModels"
+          >重试</el-button
+        >
+      </div>
+      <div
+        v-else-if="!chat.models.length && !chat.loading"
+        class="chat-models-empty"
+        role="status"
+      >
+        平台暂未配置可用模型，请联系管理员在「平台配置」中添加平台模型目录。
+      </div>
+
       <div ref="scrollRef" class="chat-messages">
         <div v-if="chat.loading" class="chat-loading">正在加载对话…</div>
         <template v-else>
@@ -187,6 +201,8 @@ const scrollRef = ref(null)
 const draft = ref('')
 const toolsOpen = ref(false)
 const showSuperseded = ref(false)
+const modelsError = ref('')
+const modelsLoading = ref(false)
 let ready = false
 let syncingRoute = false
 let pendingRoute = false
@@ -307,12 +323,20 @@ async function syncRouteSession() {
   }
 }
 
-onMounted(async () => {
+async function loadModels() {
+  modelsLoading.value = true
   try {
     await chat.loadModels()
+    modelsError.value = ''
   } catch (error) {
-    chat.error = error?.message || '加载模型列表失败'
+    modelsError.value = error?.message || '加载模型列表失败'
+  } finally {
+    modelsLoading.value = false
   }
+}
+
+onMounted(async () => {
+  await loadModels()
   ready = true
   await syncRouteSession()
 })

@@ -172,7 +172,7 @@ public class ChatRunService {
         }
         boolean vision = modelConfigService.listModels().stream()
                 .filter(Objects::nonNull)
-                .anyMatch(info -> model.equals(info.name()) && info.vision());
+                .anyMatch(info -> model.equals(info.name()) && Boolean.TRUE.equals(info.vision()));
         if (!vision) {
             throw new BizException(ErrorCode.BAD_REQUEST, "当前模型不支持图片识别，请切换支持视觉的模型");
         }
@@ -283,7 +283,7 @@ public class ChatRunService {
                 .filter(Objects::nonNull)
                 .filter(info -> modelName.equals(info.name()))
                 .findFirst()
-                .map(ModelInfo::tools)
+                .map(info -> Boolean.TRUE.equals(info.tools()))
                 .orElse(false);
     }
 

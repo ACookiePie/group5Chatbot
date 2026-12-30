@@ -73,9 +73,15 @@ export const useChatStore = defineStore('chat', {
   actions: {
     async loadModels() {
       const data = await listModels()
-      this.models = Array.isArray(data?.models) ? data.models : []
+      const raw = Array.isArray(data?.models) ? data.models : []
+      this.models = raw.filter(
+        (item) => item && typeof item.name === 'string' && item.name.trim(),
+      )
       if (!this.selectedModel || !this.models.some((item) => item.name === this.selectedModel)) {
-        this.selectedModel = data?.defaultModel || this.models[0]?.name || ''
+        const preferred = data?.defaultModel
+        this.selectedModel = this.models.some((item) => item.name === preferred)
+          ? preferred
+          : this.models[0]?.name || ''
       }
     },
     applySession(session) {

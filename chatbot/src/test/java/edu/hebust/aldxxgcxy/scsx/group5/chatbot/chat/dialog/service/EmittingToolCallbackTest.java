@@ -136,7 +136,7 @@ class EmittingToolCallbackTest {
     }
 
     private static CollectingSink callWithAction(ToolCallback callback, PendingAction action) {
-        PendingActionService pendingActionService = new PendingActionService(null, null) {
+        PendingActionService pendingActionService = new PendingActionService(null, null, null) {
             @Override
             public PendingAction get(Long id) {
                 return Long.valueOf(123L).equals(id) ? action : null;

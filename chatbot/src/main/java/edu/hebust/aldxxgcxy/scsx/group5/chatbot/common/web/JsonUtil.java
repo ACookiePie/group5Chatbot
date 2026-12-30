@@ -39,4 +39,8 @@ public final class JsonUtil {
             return List.of();
         }
     }
+
+    public static <T> List<T> parseListStrict(String json, TypeReference<List<T>> type) {
+        return MAPPER.readValue(json, type);
+    }
 }
