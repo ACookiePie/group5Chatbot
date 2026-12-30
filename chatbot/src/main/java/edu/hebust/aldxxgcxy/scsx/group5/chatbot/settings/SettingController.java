@@ -153,6 +153,7 @@ public class SettingController implements UserModelConfigProvider {
                 check(key.getBytes(StandardCharsets.UTF_8).length<=MAX_API_KEY_BYTES,"密钥不能超过 320 字节");
                 mask = "****" + (key.length()>8 ? key.substring(key.length()-4) : "");
                 key = aes.encrypt(key);
+                check(key.length() <= 500, "密钥加密后过长，请使用更短的密钥");
             }
             var item = new ServiceConfig(v.id(),v.name(),v.baseUrl(),v.enabled(),key,mask,v.model(),p,incomingModels,incomingOptions);
             saved.add(item);
