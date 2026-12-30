@@ -6,6 +6,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.ServiceOrder
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.ServiceOrderResponse;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.payload.CreateServiceOrderPayload;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.service.ServiceOrderService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
@@ -25,6 +26,7 @@ public class CreateServiceOrderHandler implements ActionHandler {
     }
 
     @Override
+    @AuditLog(module = "ASSISTANT", action = "EXECUTE")
     public String execute(PendingAction action) {
         CreateServiceOrderPayload payload = JsonUtil.parse(action.getPayloadJson(), CreateServiceOrderPayload.class);
         if (payload == null) {

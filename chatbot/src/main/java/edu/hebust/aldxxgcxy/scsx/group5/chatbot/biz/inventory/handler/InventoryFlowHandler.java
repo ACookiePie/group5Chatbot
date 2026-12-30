@@ -6,6 +6,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.inventory.dto.InventoryFlowR
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.inventory.dto.InventoryFlowResponse;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.inventory.dto.payload.InventoryFlowPayload;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.inventory.service.InventoryFlowService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
@@ -25,6 +26,7 @@ public class InventoryFlowHandler implements ActionHandler {
     }
 
     @Override
+    @AuditLog(module = "ASSISTANT", action = "EXECUTE")
     public String execute(PendingAction action) {
         InventoryFlowPayload payload = JsonUtil.parse(action.getPayloadJson(), InventoryFlowPayload.class);
         if (payload == null || payload.itemId() == null) {

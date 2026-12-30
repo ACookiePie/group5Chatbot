@@ -1,6 +1,5 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant;
 
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.CurrentUser;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security.LoginUser;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.R;
@@ -20,7 +19,6 @@ public class AssistantController {
     private final PendingActionService pendingActionService;
 
     @PostMapping("/{id}/confirm")
-    @AuditLog(module = "ASSISTANT", action = "EXECUTE")
     public R<Map<String, Object>> confirm(@CurrentUser LoginUser user, @PathVariable Long id) {
         return R.ok(toData(pendingActionService.confirm(id, user.userId())));
     }

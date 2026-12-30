@@ -71,7 +71,7 @@ class EmittingToolCallbackTest {
         action.setTitle("新增预约");
         action.setPreviewJson("[{\"label\":\"会员\",\"value\":\"李明\"}]");
         action.setExpireAt(expiresAt);
-        PendingActionService pendingActionService = new PendingActionService(null, null) {
+        PendingActionService pendingActionService = new PendingActionService(null, null, null) {
             @Override
             public PendingAction get(Long id) {
                 return Long.valueOf(123L).equals(id) ? action : null;
