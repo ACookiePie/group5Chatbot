@@ -2,6 +2,7 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.security;
 
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.R;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -39,6 +40,8 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // SSE 完成后的 ASYNC 二次派发不再执行 JWT filter，放行以免 AuthorizationFilter 误拒已提交的响应
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(
                                 PublicEndpoints.LOGIN,
