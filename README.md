@@ -40,7 +40,7 @@
 - [x] 后端：当前用户、个人资料、修改密码
 - [x] 后端：会员档案 CRUD、分页搜索、逻辑删除释放手机号约束
 - [x] 后端：AI 工具 `queryMembers`（仅管理员、手机号脱敏）
-- [ ] 后端：AI 会员写提案 `proposeCreateMember` / `proposeUpdateMemberRemark` 及确认执行 Handler（PR #32，待合入）
+- [x] 后端：AI 会员写提案 `proposeCreateMember` / `proposeUpdateMemberRemark` 及确认执行 Handler
 - [x] 前端：登录 / 注册页、路由守卫、账户设置页
 - [x] 前端：管理员会员档案页
 
@@ -229,7 +229,6 @@ pnpm dev          # 默认 http://127.0.0.1:5173，代理 /api、/uploads 到 80
 ### 规划中（待合入）
 
 - 个人设置/用量、中药知识库、公告与知识卡片（4 号）
-- 会员 AI 写提案与确认执行（1 号，PR #32）
 - AI 对话 SSE、多轮上下文、多模态、工具确认交互（2 号）
 - 公共能力补充：公告/知识库后台入口
 
