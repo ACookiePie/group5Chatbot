@@ -1,6 +1,7 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.controller;
 
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.ChatRequest;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.EditRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.dto.RegenerateRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.chat.dialog.service.ChatStreamService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.ratelimit.RateLimit;
@@ -39,6 +40,13 @@ public class ChatController {
     public ResponseEntity<SseEmitter> regenerate(@CurrentUser LoginUser user, @PathVariable Long id,
                                                  @RequestBody(required = false) RegenerateRequest request) {
         return sse(chatStreamService.startRegenerate(user.userId(), id, request));
+    }
+
+    @PostMapping("/{id}/edit")
+    @RateLimit("chat")
+    public ResponseEntity<SseEmitter> edit(@CurrentUser LoginUser user, @PathVariable Long id,
+                                           @RequestBody(required = false) EditRequest request) {
+        return sse(chatStreamService.startEdit(user.userId(), id, request));
     }
 
     private static ResponseEntity<SseEmitter> sse(SseEmitter emitter) {
