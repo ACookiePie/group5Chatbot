@@ -1,92 +1,21 @@
 # group5Chatbot
 
-生产实习 · 小组项目（6 人）— 中医药知识问答系统，支持多用户的 AI 对话网页应用。
+生产实习 · 小组项目（6 人）— 中医药门店管理系统，支持多用户的 AI 对话网页应用。
 
-规划包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置）与**后台**（用户管理、使用统计、权限管理、会员档案、预约与服务单、库存管理）。AI 能力基于 Spring AI 接入 OpenAI 兼容模型。
+包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置、会员档案、预约与服务单、库存、公告与中药知识库）与**后台**（用户管理、使用统计、权限管理、平台配置、审计与限流）。AI 能力基于 Spring AI 接入 OpenAI 兼容模型，助手只做门店科普与数据查询，不做诊断、处方和用药剂量建议。
 
-当前状态（2026-12-29，按 `main` 分支 `38d849f` 统计）：6 号公共基础设施与 AI 公共层（含 403/404 错误页收口）、1 号认证账户与会员管理、3 号会话管理/预约与服务单（PR #11）、5 号库存管理与管理后台（含前端页面、路由导航、公共布局样式迁移）已合入 `main`；4 号个人中心/知识库/公告已在 PR #30 实现；2 号 AI 对话与助手集成尚未合入。
+当前状态（2026-12-30，按 `main` 分支 `6c0e4c8` 统计），6 个模块已全部合入 `main`。
 
 ## 任务进度表
 
-规则：**打勾 `[x]` = 已完成并合入 `main`，未打勾 `[ ]` = 未完成**。任务划分依据 `docs/需求文档.md` §6.1 分工总表。
-
-| 成员 | 主责模块 | 当前进度 | 说明 |
-| --- | --- | --- | --- |
-| 6 号 | 公共基础设施 + AI 公共层 | 已完成 | 公共层、AI 路由、检索、工具注册、403/404 错误页、公告查询工具均已交付 |
-| 1 号 | 认证账户 + 会员管理 | 已完成 | 已合入 `main`（PR #10） |
-| 3 号 | 会话管理 + 预约与服务单 | 已完成 | 已合入 `main`（PR #11） |
-| 4 号 | 个人中心与设置 + 中药知识库 + 公告与知识卡片 | 已实现，待联调 | PR #30 |
-| 5 号 | 管理后台 + 库存管理 | 已完成（主体）；2 项入口待 4 号 | 已合入 `main`（PR #15~#27）；公告/知识库管理入口待 4 号路由 |
-| 2 号 | AI 对话 + 智能助手集成 | 未完成 | 最后集成 1/3/4/5 号工具与接口 |
-
-### 6 号 · 公共基础设施 + AI 公共层
-
-- [x] 统一响应与错误码（`R`、`ErrorCode`、`BizException`、`GlobalExceptionHandler`）
-- [x] 鉴权骨架（`SecurityConfig`、`JwtAuthenticationFilter`、`TokenService` / `UserAuthStateProvider` 接口、`@CurrentUser`、`TokenEpochService`）
-- [x] 数据源配置、表结构设计、`V001__init.sql` / `reset_data.sql`、`docs/db.md` / `docs/deploy.md`
-- [x] 多模型路由（`/api/models`、`ChatModelFactory`、个人多 AI 服务与高级参数）
-- [x] 审计与限流切面（`@AuditLog`、`@RateLimit`）
-- [x] 图片上传公共接口（`POST /api/upload/image`）
-- [x] 中药知识检索服务与 `queryHerbKnowledge` 工具
-- [x] 工具注册、调用日志与待确认写操作服务（`ToolRegistry`、`ToolCallLogger`、`PendingActionService`）
-- [x] 前端公共请求封装、SSE 解析、Mock、主题 store（`api/request.js`、`api/sse.js`、`mock/`、`stores/theme.js`）
-- [x] 公共组件（模型选择器、公告卡片、知识引用卡片、确认卡片、分页、空态/错误态）
-- [x] 403/404 错误页收口（`/403` 与 404 兜底页，非管理员访问后台跳 `/403`
-- [x] 公告查询工具 `queryAnnouncement`（只查询发布中且未过期公告，置顶优先，最多 5 条，正文截 200 字，调用写 `tool_call_log`）
-
-### 1 号 · 认证账户 + 会员管理
-
-- [x] 后端：注册 / 登录 / 退出、JWT 签发与解析、`pwd_version` + `token_epoch` 失效机制、`login_log`
-- [x] 后端：当前用户、个人资料、修改密码
-- [x] 后端：会员档案 CRUD、分页搜索、逻辑删除释放手机号约束
-- [x] 后端：AI 工具 `queryMembers`（仅管理员、手机号脱敏）
-- [x] 后端：AI 会员写提案 `proposeCreateMember` / `proposeUpdateMemberRemark` 及确认执行 Handler
-- [x] 前端：登录 / 注册页、路由守卫、账户设置页
-- [x] 前端：管理员会员档案页
-
-### 3 号 · 会话管理 + 预约与服务单
-
-- [x] 后端：会话 CRUD、标题搜索、重命名、置顶 / 归档、逻辑删除、归属校验、消息历史分页
-- [x] 后端：预约与服务单 CRUD、筛选分页、状态机与非法流转拦截
-- [x] 后端：AI 工具 `queryAppointment` 与预约 / 服务单写操作提案
-- [x] 前端：会话侧栏（分页、搜索、重命名、置顶、归档、删除）
-- [x] 前端：预约与服务单列表页（筛选、弹窗编辑、状态流转、删除）
-
-状态：已通过 PR #11 合入 `main`。
-
-### 4 号 · 个人中心与设置 + 中药知识库 + 公告与知识卡片
-
-- [x] 后端：个人设置持久化（`user_setting`）、API Key 加密与脱敏回退、默认模型（实现 `UserModelConfigProvider`）
-- [x] 后端：个人用量统计与用量日志查询
-- [x] 后端：中药知识条目 CRUD、标签 / 分类 / 来源、启停，前端 CSV 逐行导入
-- [x] 后端：公告 CRUD，知识卡片复用知识条目
-- [x] 前端：个人用量、主题切换与深色模式、模型接入设置、用量日志页
-- [x] 前端：中药知识条目管理页
-- [x] 前端：公告与知识卡片页面
-
-### 5 号 · 管理后台 + 库存管理
-
-- [x] 后端：用户启用 / 禁用、重置密码、角色设置
-- [x] 后端：使用统计（用户 / 会话 / 消息 / Token / 趋势）
-- [x] 后端：平台配置管理（默认模型、注册开关等；含平台 API Key 加密与脱敏）
-- [x] 后端：审计日志查询、限流规则配置
-- [x] 后端：库存 CRUD、出入库流水、低库存预警
-- [x] 后端：AI 库存工具（`queryInventory` 与写操作提案）
-- [x] 前端：管理后台页面（用户管理、统计概览与趋势、平台配置、审计与限流配置）
-- [x] 前端：库存列表、出入库操作、低库存预警页
-- [x] 公告与知识库入口（管理员登录后在对应页面维护）
-
-状态：已通过 PR #15~#27 合入 `main`，含库存前端公共样式、路由导航（`/inventory`、`/admin/**`）及 `AppLayout.vue` 样式迁移到 `styles/index.css`。
-
-### 2 号 · AI 对话 + 智能助手集成
-
-- [ ] 后端：SSE 流式对话、多轮上下文与 token 裁剪、消息落库、重新生成 / 编辑重发
-- [ ] 后端：知识注入与引用、AI 工具调用集成、待确认写操作确认流程
-- [ ] 前端：对话页、SSE 渲染、停止生成、重新生成、复制
-- [ ] 前端：Markdown / KaTeX / 代码复制、图片多模态、消息编辑重发
-- [ ] 前端：多模型切换、知识引用卡片、业务确认交互
-
-说明：依赖 1/3/4/5 号工具与接口，以及 6 号检索、模型路由、上传、SSE 与公共组件（6 号能力已就绪）。
+| 成员 | 主责模块 | 当前进度 |
+| --- | --- | --- |
+| 6 号 | 公共基础设施 + AI 公共层 | 已完成 |
+| 1 号 | 认证账户 + 会员管理 | 已完成 |
+| 3 号 | 会话管理 + 预约与服务单 | 已完成 |
+| 4 号 | 个人中心与设置 + 中药知识库 + 公告与知识卡片 | 已完成 |
+| 5 号 | 管理后台 + 库存管理 | 已完成 |
+| 2 号 | AI 对话 + 智能助手集成 | 已完成 |
 
 ## 技术栈（按仓库实际依赖）
 
@@ -96,15 +25,15 @@
 | --- | --- |
 | Vue | ^3.5.47（JavaScript，非 TypeScript） |
 | Vue Router | ^5.6.1（路由与守卫在 `src/router/index.js`） |
-| 状态管理 | Pinia ^4.1.1（`stores/auth.js`、`stores/theme.js`） |
+| 状态管理 | Pinia ^4.1.1（`stores/auth.js`、`stores/chat.js`、`stores/theme.js`） |
 | UI 组件库 | Element Plus ^2.14.10 + `@element-plus/icons-vue` ^2.3.2 |
 | 请求 | axios ^1.23.0 |
 | 构建 | Vite ^8.4.2 + `@vitejs/plugin-vue` ^6.1.1 |
 | 测试 | `@playwright/test` ^1.66.1（`pnpm test:e2e`，配置见 `playwright.config.js`） |
-| 样式门禁 | `node scripts/check-frontend-css.mjs` / `pnpm check:css`；CI `.github/workflows/frontend-css-gate.yml` |
+| 样式检查 | `node scripts/check-frontend-css.mjs` / `pnpm check:css`；CI `.github/workflows/frontend-css-gate.yml` |
 | Node | `^22.18.0 \|\| >=24.12.0` |
 
-> 当前已用路由：`/login`、`/register`、`/members`、`/account`、`/inventory`、`/appointments`、`/service-orders`、`/admin/users`、`/admin/stats`、`/admin/config`、`/admin/audit`、`/admin/rate-limit`、`/403`。`/` 管理员跳 `/members`、普通用户跳 `/account`；未匹配路径渲染 404 页。
+> 当前已用路由：`/login`、`/register`、`/chat`、`/chat/:sessionId`、`/settings`、`/usage`、`/knowledge`、`/announcements`、`/members`、`/account`、`/inventory`、`/appointments`、`/service-orders`、`/admin/users`、`/admin/stats`、`/admin/config`、`/admin/audit`、`/admin/rate-limit`、`/403`。`/`：管理员跳转 `/members`、普通用户跳转 `/account`；未匹配路径渲染 404 页。
 
 ### 后端 `chatbot/`
 
@@ -127,33 +56,38 @@ group5Chatbot/
 ├── .env.example              # 环境变量模板（复制为 .env 使用，.env 不入库）
 ├── README.md
 ├── .github/
-│   ├── CODEOWNERS            # 默认审批人 @ACookiePie
+│   ├── CODEOWNERS            # main 仓库审批者
 │   └── workflows/frontend-css-gate.yml
 ├── docs/
-│   ├── api.md                # 接口契约（含库存/管理后台/会员/认证）
+│   ├── api.md                # 全模块接口契约
 │   ├── db.md                 # 表结构说明
 │   ├── deploy.md             # 部署文档
 │   ├── 需求文档.md            # 需求与分工
 │   └── 技术文档.md            # 架构与接口设计
 ├── scripts/
-│   └── check-frontend-css.mjs # 前端样式门禁（零依赖）
+│   └── check-frontend-css.mjs # 前端样式检查
 ├── frontend/
 │   ├── index.html / vite.config.js / package.json / pnpm-lock.yaml / playwright.config.js
-│   ├── e2e/auth-member.spec.js
+│   ├── e2e/                  # auth-member.spec.js、chat.spec.js、module4.spec.js
 │   └── src/
-│       ├── api/              # request.js、sse.js、auth.js、member.js、inventory.js、admin/*
+│       ├── api/              # request.js、sse.js 与各模块 api（auth、member、session、chat、assistant、appointment、serviceOrder、inventory、models、upload）
 │       ├── assets/           # CREDITS.md、auth-herbs.jpg
-│       ├── components/       # 公共组件（6 号）、SessionSidebar（3 号）、AuthShell
+│       ├── components/       # 公共组件（AnnouncementBar、AnnouncementCard、AppPagination、ConfirmActionCard、EmptyState、ErrorState、KnowledgeRefCard、ModelSelector）+ AuthShell、MemberSelect、SessionSidebar
 │       ├── layouts/AppLayout.vue
 │       ├── mock/index.js
 │       ├── router/index.js
-│       ├── stores/           # auth.js、theme.js
-│       ├── styles/index.css  # 唯一公共样式入口（含 AppLayout 迁入样式）
+│       ├── stores/           # auth.js、chat.js、theme.js
+│       ├── styles/index.css  # 全局唯一公共样式
 │       ├── utils/            # format.js、labels.js
 │       ├── views/
-│       │   ├── auth/ account/ member/ error/
-│       │   ├── biz/InventoryList.vue、AppointmentList.vue、ServiceOrderList.vue
-│       │   └── admin/{UserList,Stats,PlatformConfig,AuditLog,RateLimit}.vue
+│       │   ├── auth/         # LoginView、RegisterView
+│       │   ├── chat/         # ChatView
+│       │   ├── profile/      # ServiceEditor、Settings、Usage
+│       │   ├── account/ member/
+│       │   ├── biz/          # InventoryList、AppointmentList、ServiceOrderList
+│       │   ├── knowledge/    # Catalog（知识库与公告共用）
+│       │   ├── admin/        # UserList、Stats、PlatformConfig、AuditLog、RateLimit
+│       │   └── error/        # Forbidden、NotFound
 │       ├── App.vue
 │       └── main.js
 └── chatbot/
@@ -162,18 +96,26 @@ group5Chatbot/
         ├── main/java/edu/hebust/.../chatbot/
         │   ├── admin/        # 5 号：后台用户/统计/平台配置/审计/限流
         │   ├── auth/         # 1 号：认证、JWT、登录日志/限流
-        │   ├── biz/appointment/# 3 号：预约与服务单、AI 工具/Handler
-        │   ├── biz/inventory/# 5 号：库存条目、流水、AI 工具/Handler
-        │   ├── chat/session/# 3 号：会话与消息历史
-        │   ├── assistant/ member/ upload/ knowledge/ llm/ user/ common/ ...
+        │   ├── assistant/    # 6 号：工具注册、待确认写操作；2 号：确认/取消接口
+        │   ├── biz/appointment/   # 3 号：预约与服务单、AI 工具/Handler
+        │   ├── biz/announcement/  # 4 号：公告 CRUD；6 号：公告查询工具
+        │   ├── biz/inventory/     # 5 号：库存条目、流水、AI 工具/Handler
+        │   ├── chat/session/      # 3 号：会话与消息历史
+        │   ├── chat/dialog/       # 2 号：SSE 对话流水线
+        │   ├── common/       # 6 号：统一响应、鉴权、切面、加解密、输入清洗
+        │   ├── knowledge/    # 4 号：知识条目 CRUD；6 号：检索服务、查询工具
+        │   ├── llm/          # 6 号：多模型路由、个人模型配置
+        │   ├── member/ user/ # 1 号：会员档案、用户
+        │   ├── settings/     # 4 号：个人设置、用量
+        │   ├── upload/       # 6 号：图片上传
         │   └── ChatbotApplication.java
         ├── main/resources/
         │   ├── application.yaml
-        │   └── db/migration/ # V001__init.sql、reset_data.sql
+        │   └── db/
+        │       ├── migration/   # V001__init.sql、reset_data.sql
+        │       └── upgrade/     # 历史数据说明脚本
         └── test/java/        # 集成测试
 ```
-
-> 4 号 `settings/`、公告/知识库 CRUD 与 2 号 `chat/dialog/` 等待对应 PR 合入后补充。
 
 ## 快速开始
 
@@ -196,7 +138,7 @@ cd chatbot
 ./mvnw spring-boot:run          # Windows：mvnw.cmd spring-boot:run
 ```
 
-测试：`./mvnw test`（Windows：`mvnw.cmd test`）；当前共 21 个测试（含 `InventoryCoreIntegrationTest`、`InventoryAiIntegrationTest`、`AdminUserIntegrationTest`、`AdminStatsIntegrationTest`、`AdminPlatformConfigIntegrationTest`、`AdminAuditRateLimitIntegrationTest`、`AuthMemberIntegrationTest` 等）。
+测试：`./mvnw test`（Windows：`mvnw.cmd test`），当前 63 个 `@Test` 集成测试。
 
 测试/E2E 直接复用 `.env` 的 MySQL 配置（`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`，见 `.env.example` 与 `docs/db.md`），不再使用 H2，也不再在启动时建表/清库。集成测试通过事务回滚，E2E 会写入/清理测试数据；请确认 `.env` 指向允许测试写入的 MySQL 测试/开发库。
 
@@ -217,36 +159,31 @@ pnpm dev          # 默认 http://127.0.0.1:5173，代理 /api、/uploads 到 80
 
 ## 功能状态
 
-### 已合入 `main`
-
-- 认证与账户：登录 / 注册 / 退出（JWT、`pwd_version`/`token_epoch` 失效）、个人资料、修改密码、管理员会员档案（含 `queryMembers` 工具）
+- 认证与账户：登录 / 注册 / 退出（JWT、`pwd_version` / `token_epoch` 失效）、个人资料、修改密码、路由守卫与登录态、管理员会员档案
+- 会员 AI 写提案：`proposeCreateMember`、`proposeUpdateMemberRemark` 生成待确认操作，确认后由 `ActionHandler` 写入并记审计
+- 会话管理、预约与服务单：会话列表/搜索/重命名/置顶归档/逻辑删除、消息历史分页、归属校验；预约与服务单 CRUD 与状态流转；AI 工具 `queryAppointment` 及写操作提案
+- 个人中心与设置：偏好设置、个人多 AI 服务与模型高级参数、项目用量、用量日志
+- 中药知识库与门店公告：知识条目 CRUD、标签、启停、CSV 导入、检索服务与引用工具 `queryHerbKnowledge`；公告 CRUD 与查询工具 `queryAnnouncement`
 - 库存管理：库存条目 CRUD、出入库/盘点流水（事务锁行、防负库存）、低库存筛选与标红、流水查询；AI 工具 `queryInventory`、`proposeInventoryFlow`
-- 管理后台：用户启禁用/重置密码/角色、统计概览与每日趋势、平台配置（模型列表/默认模型/注册开关/平台 base_url/平台 API Key 加密脱敏回显）、审计日志查询、限流规则配置
-- 前端：公共请求/SSE/Mock/主题、公共组件、AppLayout 与路由守卫、登录/注册/账户/会员/库存/5 个后台页面、公共样式入口与 CSS 门禁
-- 会话管理、预约与服务单：会话列表/搜索/重命名/置顶归档/逻辑删除、消息历史分页、归属校验；预约与服务单 CRUD 与状态流转；AI 工具 `queryAppointment` 及写操作提案与 Handler（3 号）
-- 错误页收口：`/403` 页、404 兜底路由、非管理员访问后台跳 `/403`（6 号）
-
-### 规划中（待合入）
-
-- 个人设置/用量、中药知识库、公告与知识卡片（4 号）
-- AI 对话 SSE、多轮上下文、多模态、工具确认交互（2 号）
-- 公共能力补充：公告/知识库后台入口
+- 管理后台：用户启禁用/重置密码/角色、统计概览与每日趋势、平台配置（模型列表/默认模型/注册开关/平台 base_url/平台 API Key 加密脱敏）、审计日志查询、限流规则配置
+- AI 对话：SSE 流式对话、多轮上下文、停止生成、重新生成与编辑重发、消息落库、图片多模态、Markdown 与 KaTeX 渲染、多模型切换、知识引用、待确认提案交互
+- 公共能力：统一响应与错误码、鉴权骨架、`@AuditLog` 与 `@RateLimit` 切面、多模型路由、工具注册与调用日志、图片上传、`/403` 与 404 错误页、前端请求封装/SSE 解析/Mock/公共组件/公共样式与 CSS 检查
 
 ## 协作约定
 
-1. 分支 — `main` 保护；**所有更改（代码 / 文档 / 配置）必须走 PR 合入 `main`，禁止直接推 `main`**；功能分支命名 `feat/<模块>`（如 `feat/auth-member`）、`docs/<主题>` 等，完成后提 PR；`.github/CODEOWNERS` 指定 @ACookiePie 为默认审批人，至少 1 人 review 后合并
+1. 分支 — `main` 保护；**所有更改（代码 / 文档 / 配置）必须通过 PR 合入 `main`，已禁止非管理员协作者直接推 `main`**；功能分支命名 `feat/<模块>`（如 `feat/auth-member`）、`docs/<主题>` 等，完成后提 PR；`.github/CODEOWNERS` 指定了审批者，审批者 review 后合并
 2. 提交 — Conventional Commits：`feat:` `fix:` `docs:` `refactor:` `chore:`
 3. 提交粒度 — 小而完整，提交信息写清做了什么
 4. 敏感信息 — 不提交 API Key、数据库口令、`.env`、`application-local.yml`；提交前先补好 `.gitignore`，只提交 `.example` 模板
-5. 接口优先 — 接口契约先定（`docs/api.md`），前端可用 mock 并行开发；公共目录（`common/`、`api/request.js`、`api/sse.js`、`mock/`、`styles/`）改动需 6 号 review
+5. 接口优先 — 接口契约先定（`docs/api.md`），前端可用 mock 并行开发；公共目录（`common/`、`common/web/`、`api/request.js`、`api/sse.js`、`mock/`、`styles/`）改动需 6 号 review
 6. 合入前自查 — 后端 `cd chatbot && ./mvnw test`；前端 `cd frontend && pnpm build && pnpm check:css`；`git diff --check` 通过
 
 ### 前端约定
 
-1. 公共样式唯一入口 — 全局 CSS 统一放在 `frontend/src/styles/index.css`（主题变量、reset/基础排版、公共布局类、Element Plus 变量与样式覆盖），`main.js` 只引入这一个公共 CSS；禁止各页面/模块新建全局 CSS 文件。
-2. 统一变量 — 颜色、字体、字号、圆角、间距、阴影一律用 `index.css` 中 `:root` / `html.dark` 定义的 CSS 变量（`var(--...)`），禁止在组件里写死色值或另起一套 token；深色模式靠 `html.dark` 切换变量，组件不单独写深色分支。
+1. 全局公共样式 — 全局 CSS 统一放在 `frontend/src/styles/index.css`，`main.js` 只引入这一个公共 CSS；禁止各页面/模块新建全局 CSS 文件。
+2. 统一变量 — 颜色、字体、字号、圆角、间距、阴影一律用 `index.css` 中 `:root` / `html.dark` 定义的 CSS 变量（`var(--...)`），禁止在组件里写死色值或另起一套变量与常量；深色模式靠 `html.dark` 切换变量，组件不单独写深色分支。
 3. 尽量不在 `.vue` 里写 CSS — 顺序固定：先复用 `styles/index.css` 已有公共类和变量；公共样式缺失时优先把所需样式补进 `styles/index.css`（可复用就加，不要先写私有样式）；只有与公共样式存在较大冲突、确属该组件私有的布局微调时，才在 `<style scoped>` 中写少量必要规则。禁止在 `.vue` 内复制公共样式、重定义 `:root` 或覆盖全局标签。
 4. 复用优先 — 优先使用 Element Plus 与公共组件（`AppPagination`、`EmptyState`、`ErrorState`、`ModelSelector`、`AnnouncementCard`、`KnowledgeRefCard`、`ConfirmActionCard`），不要另写一套同功能组件或样式；新增公共类前先搜索 `index.css` 是否已有。
 5. 样式写法 — 类名语义化、短横线风格（如 `.member-toolbar`），避免单字母或与 Element Plus 冲突的类名；禁止行内 `style`（动态计算宽度/颜色等确需绑定时除外）；页面需适配移动端（375px 宽无横向溢出，宽表格横向滚动）。
 6. 公共样式改动 — 修改或新增 `frontend/src/styles/index.css` 中的变量、公共类会影响所有页面，需在 PR 中说明影响范围并经 6 号 review。
-7. 门禁与迁移 — PR 修改 `frontend/**` 会自动运行 CSS Gate（`.github/workflows/frontend-css-gate.yml`）；新增 `.vue` 样式块/静态行内样式会以 warning 提示审阅，硬编码颜色或重定义主题为 ERROR。`AppLayout.vue` 原 284 行 `<style scoped>` 已按规范迁入 `styles/index.css`（统一 `app-` 前缀）；其余既有 Vue 样式块在改到对应文件时逐步迁移。
+7. CSS 检查与迁移 — PR 修改 `frontend/**` 会自动运行 CSS Gate（`.github/workflows/frontend-css-gate.yml`）；新增 `.vue` 样式块/静态行内样式会以 warning 提示审阅，硬编码颜色或重定义主题为 ERROR。
