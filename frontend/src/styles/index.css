@@ -52,6 +52,12 @@
   --el-color-danger: #b5473f;
   --el-border-radius-base: 6px;
   --el-font-family: var(--font-sans);
+  --input-series: #216b55;
+  --output-series: #d88b4c;
+  --series-3: #518aa1;
+  --series-4: #9480b6;
+  --series-5: #a39b50;
+  --series-6: #84948e;
 }
 
 * {
@@ -401,7 +407,9 @@ textarea:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .filter-bar {
+  .filter-bar,
+  .toolbar,
+  .form-actions {
     align-items: stretch;
     flex-direction: column;
   }
@@ -426,18 +434,8 @@ textarea:focus-visible {
     font-size: 26px;
   }
 
-  .toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .toolbar > * {
     width: 100% !important;
-  }
-
-  .form-actions {
-    align-items: stretch;
-    flex-direction: column;
   }
 
   .form-actions .el-button {
@@ -471,6 +469,8 @@ textarea:focus-visible {
   flex-direction: column;
   background: var(--sidebar);
   color: var(--on-brand);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .app-sidebar {
@@ -745,14 +745,7 @@ textarea:focus-visible {
 
 
 /* Personal settings, knowledge and usage */
-:root {
-  --input-series: #216b55;
-  --output-series: #d88b4c;
-  --series-3: #518aa1;
-  --series-4: #9480b6;
-  --series-5: #a39b50;
-  --series-6: #84948e;
-}
+
 html.dark {
   color-scheme: dark;
   --ink: #ebf5ef;
@@ -2320,13 +2313,6 @@ html.dark {
     font-size: 10px;
     text-align: center;
   }
-}
-
-/* 导航项较多时侧栏可滚动，避免底部入口被裁切 */
-.app-sidebar,
-.app-drawer-content {
-  overflow-y: auto;
-  scrollbar-width: thin;
 }
 
 /* KaTeX 公式与高亮代码块在聊天消息内的适配 */
