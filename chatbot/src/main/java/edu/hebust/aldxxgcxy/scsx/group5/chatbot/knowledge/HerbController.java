@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import lombok.RequiredArgsConstructor;
+import static edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.InputText.clean;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 
@@ -15,7 +16,20 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class HerbController {
     private final JdbcTemplate db;
-    public record Item(String name, String alias, String category, String nature, String meridian, String effects, String notes, String contraindication, String source, Boolean status, String tags) {}
+    public record Item(String name, String alias, String category, String nature, String meridian, String effects, String notes, String contraindication, String source, Boolean status, String tags) {
+        public Item {
+            name = clean(name);
+            alias = clean(alias);
+            category = clean(category);
+            nature = clean(nature);
+            meridian = clean(meridian);
+            effects = clean(effects);
+            notes = clean(notes);
+            contraindication = clean(contraindication);
+            source = clean(source);
+            tags = clean(tags);
+        }
+    }
 
     private static final String SELECT = "select id,name as name,alias as alias,category as category,nature as nature,meridian as meridian,effects as effects,notes as notes,contraindication as contraindication,source as source,status as status,(select group_concat(t.name separator '|') from herb_tag t join herb_knowledge_tag r on t.id=r.tag_id where r.knowledge_id=h.id) tags from herb_knowledge h where deleted=0";
     private static final String PUBLIC = " and status=1";
@@ -38,9 +52,9 @@ public class HerbController {
     private void tags(long id,String names) {
         db.update("delete from herb_knowledge_tag where knowledge_id=?",id);
         for (String tag : new LinkedHashSet<>(Arrays.asList(Objects.toString(names,"").split("[|,，]")))) {
-            if (tag.isBlank()) continue;
-            db.update("insert into herb_tag(name) values(?) on duplicate key update name=name",tag.trim());
-            db.update("insert ignore into herb_knowledge_tag(knowledge_id,tag_id) select ?,id from herb_tag where name=?",id,tag.trim());
+            if (clean(tag).isBlank()) continue;
+            db.update("insert into herb_tag(name) values(?) on duplicate key update name=name",clean(tag));
+            db.update("insert ignore into herb_knowledge_tag(knowledge_id,tag_id) select ?,id from herb_tag where name=?",id,clean(tag));
         }
     }
 
@@ -64,7 +78,7 @@ public class HerbController {
     private void validate(Item v) {
         if (tooLong(v.name(),100) || tooLong(Objects.toString(v.alias(),""),255) || tooLong(v.source(),255)
             || tooLong(Objects.toString(v.category(),""),50) || tooLong(Objects.toString(v.nature(),""),100) || tooLong(Objects.toString(v.meridian(),""),100)
-            || Arrays.stream(Objects.toString(v.tags(),"").split("[|,，]")).anyMatch(t -> t.trim().length()>50)
+            || Arrays.stream(Objects.toString(v.tags(),"").split("[|,，]")).anyMatch(t -> clean(t).length()>50)
             || java.util.stream.Stream.of(v.effects(),v.notes(),v.contraindication()).anyMatch(t ->
                 t!=null && t.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65535))
             throw new BizException(ErrorCode.BAD_REQUEST,"条目字段或标签过长");

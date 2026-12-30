@@ -150,6 +150,8 @@ public class SettingController implements UserModelConfigProvider {
                 check(key.length()<=320,"密钥过长");
                 mask = "****" + (key.length()>8 ? key.substring(key.length()-4) : "");
                 key = aes.encrypt(key);
+                // Base64 ciphertext must fit user_setting.api_key_enc even for multibyte keys.
+                check(key.length() <= 500, "密钥加密后过长，请使用更短的密钥");
             }
             var item = new ServiceConfig(v.id(),v.name(),v.baseUrl(),v.enabled(),key,mask,v.model(),p,incomingModels,incomingOptions);
             saved.add(item);

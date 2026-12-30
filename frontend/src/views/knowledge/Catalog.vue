@@ -93,12 +93,16 @@ function open(r = {}) {
     ...r,
   };
 }
-async function save(r) {
+async function save(row) {
+  const r = { ...row };
+  for (const key of herb.value ? Object.keys(fields) : ["title", "content"]) {
+    if (typeof r[key] === "string") r[key] = r[key].trim();
+  }
   if (busy.value) return;
   if (
     herb.value
-      ? !r.name?.trim() || !r.source?.trim()
-      : !r.title?.trim() || !r.content?.trim()
+      ? !r.name || !r.source
+      : !r.title || !r.content
   )
     return ElMessage.warning("请填写必填项");
   busy.value = true;

@@ -61,6 +61,53 @@ class SettingsIntegrationTest {
 
     @Autowired private edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.UserModelConfigProvider provider;
 
+    @Test void encryptedKeyBoundaries() throws Exception {
+        String auth="Bearer "+login("admin","admin123");
+        long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
+        platform.set("models","""
+            [{"name":"sample","label":"test","vision":false,"tools":false}]
+            """,uid);
+        String body="""
+            {"theme":"system","active":"a","services":[{"id":"a","name":"test","baseUrl":"https://1.1.1.1","enabled":true,"model":"sample","key":"%s"}]}
+            """;
+        String limit="药".repeat(114)+"ab";
+        for (String key : java.util.List.of("a".repeat(320),limit)) {
+            mockMvc.perform(put("/api/settings").header("Authorization",auth)
+                .contentType(MediaType.APPLICATION_JSON).content(body.formatted(key)))
+                .andExpect(jsonPath("$.code").value(0));
+            assertThat(provider.load(uid).apiKey()).isEqualTo(key);
+        }
+        for (String key : java.util.List.of("a".repeat(321),limit+"c")) {
+            mockMvc.perform(put("/api/settings").header("Authorization",auth)
+                .contentType(MediaType.APPLICATION_JSON).content(body.formatted(key)))
+                .andExpect(jsonPath("$.code").value(40001));
+        }
+        assertThat(provider.load(uid).apiKey()).isEqualTo(limit);
+    }
+
+    @Test void trimmedContent() throws Exception {
+        String auth="Bearer "+login("admin","admin123");
+        String name="trim-"+java.util.UUID.randomUUID();
+        String herb="""
+            {"name":"　%s ","alias":" A ","source":" book "}
+            """.formatted(name);
+        mockMvc.perform(post("/api/admin/knowledge").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(herb)).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(post("/api/admin/knowledge").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(herb.replace("　"+name+" ",name)))
+            .andExpect(status().isConflict());
+        Long id=db.queryForObject("select id from herb_knowledge where name=? and alias='A' and source='book'",Long.class,name);
+        mockMvc.perform(put("/api/admin/knowledge/"+id).header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(herb.replace(" A "," B "))).andExpect(jsonPath("$.code").value(0));
+        assertThat(db.queryForObject("select alias from herb_knowledge where id=?",String.class,id)).isEqualTo("B");
+        String notice="""
+            {"title":" %s　","content":" first\\nsecond  "}
+            """.formatted(name);
+        mockMvc.perform(post("/api/admin/announcements").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(notice)).andExpect(jsonPath("$.code").value(0));
+        assertThat(db.queryForObject("select content from announcement where title=?",String.class,name)).isEqualTo("first\nsecond");
+    }
+
     @Test void modelBinding() throws Exception {
         String auth="Bearer "+login("admin","admin123");
         long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
