@@ -676,7 +676,7 @@ class AuthMemberIntegrationTest {
                 .isInstanceOf(BizException.class)
                 .satisfies(error -> {
                     assertThat(((BizException) error).getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST);
-                    assertThat(error.getMessage()).contains("会话或消息上下文");
+                    assertThat(error.getMessage()).contains(PendingActionService.MSG_MISSING_CONTEXT);
                 });
         assertThat(pendingActionMapper.selectCount(null)).isEqualTo(pendingBefore);
     }

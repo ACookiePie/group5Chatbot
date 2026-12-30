@@ -180,7 +180,7 @@ public class MemberProposalTool {
     private static void requireProposalContext(ToolContextValues context) {
         if (context.sessionId() == null || context.sessionId() <= 0
                 || context.messageId() == null || context.messageId() <= 0) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "待确认提案缺少会话或消息上下文");
+            throw new BizException(ErrorCode.BAD_REQUEST, PendingActionService.MSG_MISSING_CONTEXT);
         }
     }
 
