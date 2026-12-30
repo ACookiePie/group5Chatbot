@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.InputText;
 
 import java.util.List;
 
@@ -34,14 +35,10 @@ public record CreateMemberRequest(
         String remark
 ) {
     public CreateMemberRequest {
-        name = normalize(name);
-        phone = normalize(phone);
-        gender = normalize(gender);
-        level = normalize(level);
-        remark = normalize(remark);
-    }
-
-    private static String normalize(String value) {
-        return value == null ? null : value.trim();
+        name = InputText.clean(name);
+        phone = InputText.clean(phone);
+        gender = InputText.clean(gender);
+        level = InputText.clean(level);
+        remark = InputText.clean(remark);
     }
 }
