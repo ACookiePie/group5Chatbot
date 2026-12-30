@@ -885,11 +885,19 @@ html.dark {
   .numbers {
     display: grid;
     gap: 14px;
-    grid-template-columns: 1fr 1fr;
+    min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   }
   .credentials {
-    grid-template-columns: 1fr 1.4fr 1.4fr;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
     margin-bottom: 16px;
+  }
+  .cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .numbers {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    align-items: start;
   }
   label:not(.el-checkbox),
   .field {
@@ -920,12 +928,13 @@ html.dark {
   }
   .bar .el-input {
     max-width: 210px;
-    flex: 1;
-    min-width: 140px;
+    flex: 1 1 140px;
+    min-width: 0;
     margin-left: auto;
   }
   .scroll {
-    height: clamp(310px, 52vh, 620px);
+    min-height: 220px;
+    max-height: clamp(280px, 48vh, 560px);
     overflow: auto;
   }
   .row {
@@ -987,8 +996,10 @@ html.dark {
   .chips button {
     border-radius: 6px;
     background: var(--primary-pale);
-    flex: 1;
-    padding: 6px 4px;
+    flex: 1 1 auto;
+    min-width: 44px;
+    white-space: nowrap;
+    padding: 6px 6px;
     font-size: 12px;
   }
   .chips .on {
@@ -1002,19 +1013,18 @@ html.dark {
   @media (max-width: 900px) {
     .cols,
     .credentials {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .scroll {
-      height: auto;
-      max-height: 55vh;
+      max-height: 46vh;
     }
     section:first-child .scroll {
-      max-height: 24vh;
+      max-height: 26vh;
     }
   }
   @media (max-width: 520px) {
     .numbers {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }
@@ -2365,4 +2375,9 @@ html.dark .chat-markdown .hljs-function {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.7;
+}
+
+.service-dialog .el-dialog__body {
+  max-height: 74vh;
+  overflow-y: auto;
 }

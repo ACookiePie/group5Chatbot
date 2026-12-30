@@ -1,16 +1,8 @@
 <script setup>
 import { ref, computed } from "vue";
-import {
-  Search,
-  Refresh,
-  Close,
-  ArrowDown,
-  ArrowRight,
-} from "@element-plus/icons-vue";
+import { Search, Close, ArrowDown, ArrowRight } from "@element-plus/icons-vue";
 const service = defineModel({ required: true });
-const props = defineProps({ catalog: { type: Array, required: true } });
-defineEmits(["reload"]);
-const query = ref(""),
+const props = defineProps({ catalog: { type: Array, required: true } });const query = ref(""),
   pickedQuery = ref(""),
   expanded = ref(service.value.model);
 const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -123,12 +115,8 @@ function setLevel(level) {
             :indeterminate="count > 0 && count < available.length"
             :disabled="!available.length"
             @change="toggleVisible"
-            >平台模型</el-checkbox
-          >
-          <el-button text :icon="Refresh" @click="$emit('reload')"
-            >获取列表</el-button
-          >
-          <el-input
+            >平台模型目录</el-checkbox
+          >          <el-input
             v-model="query"
             :prefix-icon="Search"
             placeholder="搜索模型 ID"

@@ -145,6 +145,7 @@ SSE 事件（`event:` + 单行 JSON `data:`）：
 `POST /api/assistant/actions/{id}/confirm` 成功返回 `{ actionId, status: "EXECUTED", resultJson }`；`POST /api/assistant/actions/{id}/reject` 成功返回 `{ actionId, status: "REJECTED", resultJson: null }`。`resultJson` 为 JSON 字符串；两者由 2 号 `AssistantController` 调用 `PendingActionService` 并校验归属。越权 `40301`；不存在/已过期 `60001`；重复或已处理 `60002`；执行器业务校验失败按业务 code（如 `40001`/`40400`/`409xx`），未预期异常 `50000` 且返回默认文案（不回传原始异常消息）；失败时 `result_json` 的 `error` 先经脱敏再截断。`CONFIRMED`/`EXPIRED`/`FAILED` 为服务内部或错误状态，不作为成功响应 `status` 返回。同幂等键重复提案复用已有记录，若其 `PROPOSED` 已过期则先生成 `EXPIRED` 状态并返回该状态；滞留超 10 分钟的 `CONFIRMED` 由定时任务回收为 `FAILED`。
 
 ### 个人中心与设置（4 号）
+> 边界：这里只管理个人级配置（主题、个人 AI 服务、个人密钥与模型参数、个人用量），不能编辑平台模型目录或平台级 Key。未配置个人服务或 ctive 为空串时回退到管理员在「平台配置」维护的平台默认配置。
 - GET /api/settings 返回当前用户的 theme（system/light/dark）、active（服务 ID，空串回退平台）、services 数组。PUT /api/settings 提交完整配置，返回脱敏结果。
 - PUT /api/settings/theme 仅更新主题，请求体 `{"theme":"light|dark|system"}`，不受已保存服务模型停用或域名解析状态影响。
 - 服务包含 id、name、baseUrl（公网 HTTPS）、enabled、model（默认）、models（平台模型 ID 数组）、options（模型 ID 对应 alias 与 params）。params 支持 temperature、maxTokens、contextWindow、reasoningEffort。contextWindow 由 2 号用于本地历史裁剪（估算 token 上限，未配置或非正数时回退 6000），只随 ModelConfig 下发，不传给供应商。key 仅写入，读取时为空串，mask 为脱敏值。保留原地址时空 key 沿用旧密钥，新增或改地址必须提供密钥；保存时仅对新增或 baseUrl 变更的服务重新解析和校验域名。若原服务全部模型下架，前端停用该服务并清空默认选择。提交空模型列表且未更改地址和密钥时，后端保留原服务的加密配置并禁止调用，其他服务仍可独立保存。
@@ -274,6 +275,7 @@ AI 工具（5 号）：
 | GET | `/api/admin/stats/trend` | 近 N 天趋势：`days`（1-30，默认 7）；返回数组 `[{ date, requestCount, promptTokens, completionTokens, totalTokens }]`，按日期升序，无数据的日期补 0 |
 
 #### 平台配置
+> 边界：/api/admin/config 只管理平台级资源（平台可用模型目录、平台默认模型、注册开关、平台模型 Base URL 与平台 API Key），供未配置个人服务时回退使用；个人服务的密钥、勾选模型与参数由用户在 /api/settings 维护，不在平台配置中编辑。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |

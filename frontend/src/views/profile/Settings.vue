@@ -76,11 +76,6 @@ async function load() {
   }
 }
 onMounted(load);
-async function refreshModels() {
-  models.value = (await request.get("/models")).models || [];
-  reconcileModels();
-  ElMessage.success("已更新平台模型列表");
-}
 function edit(s) {
   current.value = s
     ? {
@@ -203,7 +198,14 @@ function choose(model) {
 </script>
 <template>
   <section class="module model-settings" v-loading="saving || (!data && !failed)">
-    <header><h2>偏好设置</h2></header>
+    <header>
+      <div>
+        <h2>偏好设置</h2>
+        <p class="page-description">
+          个人偏好：主题、个人 AI 服务与模型参数；未配置个人服务时使用管理员在「平台配置」维护的平台默认配置。
+        </p>
+      </div>
+    </header>
     <el-button v-if="failed" @click="load">重新加载</el-button>
     <template v-if="data">
       <el-alert
@@ -232,8 +234,11 @@ function choose(model) {
       >
       <section class="panel">
         <h2>
-          <el-icon><Setting /></el-icon>模型配置
+          <el-icon><Setting /></el-icon>个人 AI 服务
         </h2>
+        <p class="field-note">
+          这里只配置个人覆盖：个人服务的地址、密钥、勾选的平台模型与模型参数。平台模型目录、平台默认模型、平台 Base URL 与平台 API Key 由管理员在「平台配置」维护，此处不能编辑。
+        </p>
         <div class="defaults">
           <label
             >默认服务<el-select
@@ -242,7 +247,7 @@ function choose(model) {
                 (id) => save({ ...data, active: id === 'platform' ? '' : id })
               "
             >
-              <el-option label="平台默认配置" value="platform" />
+              <el-option label="使用平台默认配置" value="platform" />
               <el-option
                 v-for="s in data.services"
                 :key="s.id"
@@ -312,14 +317,11 @@ function choose(model) {
         top="4vh"
         destroy-on-close
         :close-on-click-modal="false"
+        class="service-dialog"
         @close="current = null"
       >
         <div v-if="current" v-loading="saving">
-          <ServiceEditor
-            v-model="current"
-            :catalog="models"
-            @reload="refreshModels"
-          />
+          <ServiceEditor v-model="current" :catalog="models" />
           <el-alert
             v-if="!models.length"
             type="warning"

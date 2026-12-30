@@ -60,7 +60,7 @@ function removeModel(index) {
 async function save() {
   const names = configForm.models.map((item) => (item.name || '').trim()).filter(Boolean)
   if (configForm.defaultModel && names.length && !names.includes(configForm.defaultModel.trim())) {
-    ElMessage.warning('默认模型必须在可用模型列表中')
+    ElMessage.warning('平台默认模型必须在平台可用模型目录中')
     return
   }
   const payload = {
@@ -100,7 +100,9 @@ onMounted(load)
       <div>
         <div class="page-kicker">管理后台</div>
         <h1 class="page-title">平台配置</h1>
-        <p class="page-description">维护默认模型、可用模型列表、注册开关、平台模型地址与平台 API Key；Key 仅加密保存并脱敏回显。</p>
+        <p class="page-description">
+          平台级配置：平台可用模型目录、平台默认模型、注册开关、平台模型接入（Base URL / API Key）；Key 仅加密保存并脱敏回显。个人密钥、个人服务的模型与参数由用户在「偏好设置」自行维护，不在此处配置。
+        </p>
       </div>
       <div class="inline-actions">
         <el-button :icon="Refresh" @click="load">刷新</el-button>
@@ -113,11 +115,11 @@ onMounted(load)
       <el-form label-position="top" @submit.prevent="save">
         <section class="panel">
           <div class="panel-header">
-            <span class="panel-title">模型与注册</span>
+            <span class="panel-title">平台模型目录与注册</span>
           </div>
           <div class="panel-body">
             <div class="form-grid-2">
-              <el-form-item label="默认模型">
+              <el-form-item label="平台默认模型">
                 <el-select v-model="configForm.defaultModel" class="full-width" filterable allow-create placeholder="选择或输入模型名">
                   <el-option
                     v-for="model in configForm.models.filter((item) => item.name.trim())"
@@ -137,7 +139,7 @@ onMounted(load)
               </el-form-item>
             </div>
 
-            <el-form-item label="可用模型列表">
+            <el-form-item label="平台可用模型目录">
               <div class="full-width">
                 <el-table :data="configForm.models" row-key="name" border>
                   <el-table-column label="模型名 name" min-width="150">
@@ -167,6 +169,9 @@ onMounted(load)
                   </el-table-column>
                   <template #empty><EmptyState text="暂无模型，点击下方按钮添加" /></template>
                 </el-table>
+                <div class="field-note">
+                  用户只能在「偏好设置」中从该目录勾选模型，不能在此编辑个人服务的密钥与参数。
+                </div>
                 <div class="form-actions">
                   <el-button :icon="Plus" @click="addModel">添加模型</el-button>
                 </div>
@@ -181,9 +186,9 @@ onMounted(load)
           </div>
           <div class="panel-body">
             <div class="form-grid-2">
-              <el-form-item label="平台 base_url">
+              <el-form-item label="平台模型 base_url">
                 <el-input v-model="configForm.platformBaseUrl" maxlength="500" placeholder="例如 https://api.example.com/v1" />
-                <div class="field-note">留空清空；必须以 http:// 或 https:// 开头。</div>
+                <div class="field-note">留空清空；必须以 http:// 或 https:// 开头。未配置个人服务时使用。</div>
               </el-form-item>
               <el-form-item label="平台 API Key">
                 <el-input
@@ -194,8 +199,8 @@ onMounted(load)
                   :placeholder="configMeta.apiKeyConfigured ? '已配置，留空不修改' : '尚未配置，输入新 Key'"
                 />
                 <div class="field-note">
-                  <span v-if="configMeta.apiKeyConfigured">当前 Key：{{ configMeta.apiKeyMasked || '****' }}（已加密保存）</span>
-                  <span v-else>尚未配置平台 API Key</span>
+                  <span v-if="configMeta.apiKeyConfigured">当前 Key：{{ configMeta.apiKeyMasked || '****' }}（已加密保存，未配置个人服务时使用）</span>
+                  <span v-else>尚未配置平台 API Key（未配置个人服务时使用）</span>
                 </div>
               </el-form-item>
             </div>
