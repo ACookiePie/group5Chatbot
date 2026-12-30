@@ -127,6 +127,24 @@ class AdminAuditRateLimitIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"limitCount\":5,\"windowSeconds\":60,\"enabled\":1}"))
                 .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/admin/rate-limits/chat:perDay")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"limitCount\":200,\"windowSeconds\":3600,\"enabled\":1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
+        mockMvc.perform(put("/api/admin/rate-limits/chat:perDay")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"limitCount\":300,\"windowSeconds\":86400,\"enabled\":1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.windowSeconds").value(86400));
+        mockMvc.perform(put("/api/admin/rate-limits/chat:perMinute")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"limitCount\":5,\"windowSeconds\":0,\"enabled\":1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
 
         String userToken = register("rate_user", "Password123", "限流用户");
         mockMvc.perform(get("/api/admin/rate-limits")
