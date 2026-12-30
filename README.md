@@ -4,7 +4,7 @@
 
 包含**前台**（登录注册、AI 对话、流式输出、会话管理、图片上传、个人中心、系统设置、会员档案、预约与服务单、库存、公告与中药知识库）与**后台**（用户管理、使用统计、权限管理、平台配置、审计与限流）。AI 能力基于 Spring AI 接入 OpenAI 兼容模型，助手只做门店科普与数据查询，不做诊断、处方和用药剂量建议。
 
-当前状态（2026-12-30，按 `main` 分支 `6c0e4c8` 统计），6 个模块已全部合入 `main`。
+当前状态（2026-12-30，按 `main` 分支 `056522d` 统计），6 个模块已全部合入 `main`。
 
 ## 任务进度表
 
@@ -121,7 +121,7 @@ group5Chatbot/
 
 ### 1. 配置
 
-复制仓库根目录的 `.env.example` 为 `.env` 并按注释填写（`.env` 已被 `.gitignore` 忽略，禁止提交）；键说明见模板内注释。必需项：`DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`（至少 32 字节）、`APP_CRYPTO_KEY`（Base64 32 字节）；可选 `LLM_*`、`APP_UPLOAD_DIR`、`INIT_ADMIN_PASSWORD`。
+复制仓库根目录的 `.env.example` 为 `.env` 并按注释填写（`.env` 已被 `.gitignore` 忽略，禁止提交）；键说明见模板内注释。必需项：`DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`JWT_SECRET`（至少 32 字节）、`APP_CRYPTO_KEY`（Base64 32 字节）；可选 `LLM_*`、`APP_UPLOAD_DIR`、`INIT_ADMIN_PASSWORD`（仅当库里没有启用管理员时必填；执行 `V001__init.sql` 后已有 `admin` 时不生效）、`TRUSTED_PROXIES`、`LOGIN_MAX_FAILURES`、`LOGIN_FAILURE_WINDOW_SECONDS`。
 
 ### 2. 数据库初始化（MySQL 8）
 
@@ -138,9 +138,9 @@ cd chatbot
 ./mvnw spring-boot:run          # Windows：mvnw.cmd spring-boot:run
 ```
 
-测试：`./mvnw test`（Windows：`mvnw.cmd test`），当前 63 个 `@Test` 集成测试。
+测试：`./mvnw test`（Windows：`mvnw.cmd test`），当前 62 个 `@Test`（集成测试与少量纯单元测试）。
 
-测试/E2E 直接复用 `.env` 的 MySQL 配置（`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`，见 `.env.example` 与 `docs/db.md`），不再使用 H2，也不再在启动时建表/清库。集成测试通过事务回滚，E2E 会写入/清理测试数据；请确认 `.env` 指向允许测试写入的 MySQL 测试/开发库。
+测试/E2E 直接复用 `.env` 的 MySQL 配置（`DB_URL` / `DB_USERNAME` / `DB_PASSWORD`，见 `.env.example` 与 `docs/db.md`），不再使用 H2，也不再在启动时建表/清库。集成测试大多通过 `@Transactional` 回滚自身写入，少数非事务用例用 `@AfterEach` 显式清理；但应用启动时 `AppInitializer` 会改写 `platform_config.token_epoch`（该写入不回滚）。E2E 会注册真实账号并写入业务数据与日志，只做逻辑删除、不物理清理。请确认 `.env` 指向允许测试写入的 MySQL 测试/开发库。
 
 ### 4. 前端
 
