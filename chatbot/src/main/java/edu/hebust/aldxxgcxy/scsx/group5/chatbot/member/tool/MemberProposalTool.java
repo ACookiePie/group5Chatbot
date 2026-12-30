@@ -168,7 +168,7 @@ public class MemberProposalTool {
     private static ToolContextValues requireContext(ToolContext toolContext) {
         Long userId = contextLong(toolContext, ToolRegistry.CTX_USER_ID);
         if (userId == null) {
-            throw new BizException(ErrorCode.UNAUTHORIZED);
+            throw new BizException(ErrorCode.BAD_REQUEST, PendingActionService.MSG_MISSING_CONTEXT);
         }
         return new ToolContextValues(
                 userId,

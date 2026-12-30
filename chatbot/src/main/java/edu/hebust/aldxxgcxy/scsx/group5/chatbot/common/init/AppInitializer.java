@@ -25,16 +25,22 @@ public class AppInitializer implements ApplicationRunner {
     @Value("${app.init.admin-password:}")
     private String adminPassword;
 
+    @Value("${app.init.rotate-token-epoch:true}")
+    private boolean rotateTokenEpoch;
+
     @Override
     public void run(ApplicationArguments args) {
-        try {
-            tokenEpochService.rotate();
-            log.info("token_epoch rotated, all old tokens are invalid now");
-        } catch (Exception e) {
-            log.warn("rotate token_epoch failed: {}", e.getMessage());
+        if (rotateTokenEpoch) {
+            try {
+                tokenEpochService.rotate();
+                log.info("token_epoch rotated, all old tokens are invalid now");
+            } catch (Exception e) {
+                log.warn("rotate token_epoch failed: {}", e.getMessage());
+            }
         }
         Integer count = jdbcTemplate.queryForObject(
-                "select count(*) from sys_user where role = 'admin' and deleted = 0", Integer.class);
+                "select count(*) from sys_user where role = 'admin' and deleted = 0 and status = 1",
+                Integer.class);
         if (count != null && count == 0) {
             if (!StringUtils.hasText(adminPassword)) {
                 throw new IllegalStateException(

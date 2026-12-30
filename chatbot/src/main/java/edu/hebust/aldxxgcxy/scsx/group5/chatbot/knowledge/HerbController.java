@@ -8,6 +8,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.*;
 import java.util.*;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,7 @@ public class HerbController {
         return R.ok(db.queryForList(SELECT + PUBLIC + ORDER));
     }
 
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @GetMapping("/api/admin/knowledge")
     public R<?> all() {
         return R.ok(db.queryForList(SELECT + ORDER));
@@ -83,6 +85,7 @@ public class HerbController {
                 trim(v.tags()));
     }
 
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @Transactional
     @AuditLog(module = "KNOWLEDGE", action = "CREATE")
     @PostMapping("/api/admin/knowledge")
@@ -120,6 +123,7 @@ public class HerbController {
             throw new BizException(ErrorCode.BAD_REQUEST, "名称和出处必填");
     }
 
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @Transactional
     @AuditLog(module = "KNOWLEDGE", action = "UPDATE")
     @PutMapping("/api/admin/knowledge/{id}")
@@ -136,6 +140,7 @@ public class HerbController {
         return R.ok();
     }
 
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @AuditLog(module = "KNOWLEDGE", action = "DELETE")
     @DeleteMapping("/api/admin/knowledge/{id}")
     public R<?> delete(@PathVariable long id) {

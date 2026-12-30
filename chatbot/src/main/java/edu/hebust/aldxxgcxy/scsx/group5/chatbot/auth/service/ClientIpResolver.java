@@ -4,6 +4,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -24,18 +27,49 @@ public class ClientIpResolver {
     }
 
     public String resolve(HttpServletRequest request) {
-        String remote = request.getRemoteAddr();
-        if (trustedProxies.contains(remote)) {
-            String forwarded = request.getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                return sanitize(forwarded.split(",")[0]);
-            }
-            String realIp = request.getHeader("X-Real-IP");
-            if (realIp != null && !realIp.isBlank()) {
-                return sanitize(realIp);
-            }
+        String remote = sanitize(request.getRemoteAddr());
+        if (!trustedProxies.contains(remote)) {
+            return remote;
         }
-        return sanitize(remote);
+        String realIp = sanitize(request.getHeader("X-Real-IP"));
+        if (!realIp.isEmpty()) {
+            return isIpLiteral(realIp) ? realIp : remote;
+        }
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded == null || forwarded.isBlank()) {
+            return remote;
+        }
+        String[] chain = forwarded.split(",");
+        for (int i = chain.length - 1; i >= 0; i--) {
+            String candidate = sanitize(chain[i]);
+            if (candidate.isEmpty()) {
+                return remote;
+            }
+            if (trustedProxies.contains(candidate)) {
+                continue;
+            }
+            return isIpLiteral(candidate) ? candidate : remote;
+        }
+        return remote;
+    }
+
+    private static boolean isIpLiteral(String value) {
+        if (value == null || value.isEmpty() || value.length() > 64) {
+            return false;
+        }
+        boolean hasColon = value.indexOf(':') >= 0;
+        if (!hasColon && !value.matches("\\d{1,3}(?:\\.\\d{1,3}){3}")) {
+            return false;
+        }
+        if (hasColon && !value.matches("[0-9a-fA-F:.]+")) {
+            return false;
+        }
+        try {
+            InetAddress address = InetAddress.getByName(value);
+            return address instanceof Inet4Address || address instanceof Inet6Address;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static String sanitize(String value) {

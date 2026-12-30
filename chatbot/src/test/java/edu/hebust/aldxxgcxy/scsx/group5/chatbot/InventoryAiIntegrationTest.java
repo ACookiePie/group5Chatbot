@@ -88,6 +88,15 @@ class InventoryAiIntegrationTest {
         PendingAction action = pendingActionService.get(actionId);
         assertEquals("INVENTORY_FLOW", action.getActionType());
 
+        ToolContext noUserContext = new ToolContext(Map.of(
+                ToolRegistry.CTX_SESSION_ID, 1L,
+                ToolRegistry.CTX_MESSAGE_ID, 9002L));
+        BizException missingUser = assertThrows(BizException.class,
+                () -> inventoryQueryTool.proposeInventoryFlow(itemId, null, null, "IN",
+                        BigDecimal.ONE, "", noUserContext));
+        assertEquals(ErrorCode.BAD_REQUEST, missingUser.getErrorCode());
+        assertTrue(missingUser.getMessage().contains(PendingActionService.MSG_MISSING_CONTEXT));
+
         BizException denied = assertThrows(BizException.class,
                 () -> pendingActionService.confirm(actionId, 2L));
         assertEquals(ErrorCode.ACCESS_DENIED, denied.getErrorCode());

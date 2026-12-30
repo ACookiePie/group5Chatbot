@@ -129,11 +129,12 @@ public class MemberService {
 
     @Transactional
     public MemberResponse create(CreateMemberRequest request, Long operatorId) {
-        String phone = request.phone().trim();
+        String name = requireValidName(request.name());
+        String phone = requireValidPhone(request.phone());
         ensurePhoneAvailable(phone, null);
         LocalDateTime now = LocalDateTime.now();
         MemberEntity entity = new MemberEntity();
-        entity.setName(request.name().trim());
+        entity.setName(name);
         entity.setPhone(phone);
         entity.setGender(trimToEmpty(request.gender()));
         entity.setAge(request.age());
@@ -150,19 +151,22 @@ public class MemberService {
 
     @Transactional
     public MemberResponse update(Long id, UpdateMemberRequest request) {
-        MemberEntity entity = requireMember(id);
-        String phone = request.phone().trim();
+        requireMember(id);
+        String name = requireValidName(request.name());
+        String phone = requireValidPhone(request.phone());
         ensurePhoneAvailable(phone, id);
-        entity.setName(request.name().trim());
-        entity.setPhone(phone);
-        entity.setGender(trimToEmpty(request.gender()));
-        entity.setAge(request.age());
-        entity.setLevel(hasText(request.level()) ? request.level().trim() : "普通");
-        entity.setTags(encodeTags(request.tags()));
-        entity.setRemark(trimToEmpty(request.remark()));
-        entity.setUpdateTime(LocalDateTime.now());
-        memberMapper.updateById(entity);
-        return MemberResponse.from(entity);
+        // 可空字段（尤其是 age、remark）必须显式 set，MyBatis-Plus 默认 NOT_NULL 策略会忽略 null。
+        memberMapper.update(null, Wrappers.<MemberEntity>lambdaUpdate()
+                .eq(MemberEntity::getId, id)
+                .set(MemberEntity::getName, name)
+                .set(MemberEntity::getPhone, phone)
+                .set(MemberEntity::getGender, trimToEmpty(request.gender()))
+                .set(MemberEntity::getAge, request.age())
+                .set(MemberEntity::getLevel, hasText(request.level()) ? request.level().trim() : "普通")
+                .set(MemberEntity::getTags, encodeTags(request.tags()))
+                .set(MemberEntity::getRemark, trimToEmpty(request.remark()))
+                .set(MemberEntity::getUpdateTime, LocalDateTime.now()));
+        return MemberResponse.from(requireMember(id));
     }
 
     @Transactional
@@ -253,6 +257,28 @@ public class MemberService {
             normalized.add(trimmed);
         }
         return String.join(",", normalized);
+    }
+
+    private static String requireValidName(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请输入会员姓名");
+        }
+        String value = raw.trim();
+        if (value.length() < 2 || value.length() > 50) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "会员姓名长度需为 2-50 个字符");
+        }
+        return value;
+    }
+
+    private static String requireValidPhone(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请输入手机号");
+        }
+        String value = raw.trim();
+        if (!value.matches("^1[3-9]\\d{9}$")) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请输入正确的 11 位手机号");
+        }
+        return value;
     }
 
     private static String trimToEmpty(String value) {

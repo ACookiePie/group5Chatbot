@@ -18,11 +18,11 @@ public class AppointmentResponse {
     private String createTime;
     private String updateTime;
 
-    public static AppointmentResponse from(Appointment appointment) {
+    public static AppointmentResponse from(Appointment appointment, String memberName) {
         AppointmentResponse dto = new AppointmentResponse();
         dto.setId(appointment.getId());
         dto.setMemberId(appointment.getMemberId());
-        dto.setMemberName(appointment.getMemberName());
+        dto.setMemberName(memberName == null ? "" : memberName);
         dto.setProject(appointment.getProject());
         dto.setAppointTime(TimeSupport.formatDateTime(appointment.getAppointTime()));
         dto.setStatus(appointment.getStatus());

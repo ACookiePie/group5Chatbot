@@ -16,15 +16,15 @@
       <textarea
         :value="draft"
         rows="2"
-        :disabled="streaming || disabled"
-        placeholder="输入问题，或询问会员、预约、库存与公告…"
+        :disabled="streaming || disabled || archived"
+        :placeholder="archived ? '会话已归档，仅可查看；请先在会话列表中取消归档' : '输入问题，或询问会员、预约、库存与公告…'"
         @input="onInput"
         @keydown.enter.exact.prevent="submit"
       ></textarea>
       <div class="chat-composer-bar">
         <div class="chat-composer-tools">
           <ImageUploader
-            :disabled="disabled"
+            :disabled="disabled || archived"
             :streaming="streaming"
             :can-use-image="canUseImage"
             @attach="emit('attach', $event)"
@@ -47,7 +47,7 @@
             type="primary"
             circle
             aria-label="发送"
-            :disabled="disabled || (!draft.trim() && !attachedImage)"
+            :disabled="disabled || archived || (!draft.trim() && !attachedImage)"
             @click="submit"
           >
             <el-icon><Promotion /></el-icon>
@@ -71,6 +71,7 @@ const props = defineProps({
   modelValue: { type: String, default: '' },
   streaming: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
+  archived: { type: Boolean, default: false },
   canUseImage: { type: Boolean, default: false },
   attachedImage: { type: Object, default: null },
   error: { type: String, default: '' },
@@ -87,7 +88,7 @@ function onInput(event) {
 }
 
 function submit() {
-  if (props.streaming || props.disabled) return
+  if (props.streaming || props.disabled || props.archived) return
   if (!draft.value.trim() && !props.attachedImage) return
   emit('send', draft.value.trim())
 }

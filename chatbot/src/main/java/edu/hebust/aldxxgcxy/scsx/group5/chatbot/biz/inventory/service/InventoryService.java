@@ -113,6 +113,9 @@ public class InventoryService {
         BigDecimal quantity = QuantityUtil.normalizeNullableNonNegative(request.quantity(), "初始数量");
         Integer status = normalizeStatus(request.status(), 1);
         String location = normalizeLocation(request.location());
+        if (status == 0 && quantity.signum() > 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "停用条目不能设置初始数量");
+        }
 
         if (itemMapper.countByNameAndSpec(name, spec) > 0) {
             throw new BizException(ErrorCode.CONFLICT, "同名同规格库存条目已存在");

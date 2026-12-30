@@ -81,6 +81,23 @@ class InventoryCoreIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(ErrorCode.CONFLICT.getCode()));
 
+        mockMvc.perform(post("/api/inventory")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJson(Map.of(
+                                "name", "测试停用有量", "spec", "饮片",
+                                "quantity", 10, "safeStock", 5, "status", 0))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
+        mockMvc.perform(post("/api/inventory")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJson(Map.of(
+                                "name", "测试停用无初始", "spec", "饮片",
+                                "safeStock", 5, "status", 0))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value(0));
+
         MvcResult lowCreated = mockMvc.perform(post("/api/inventory")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)

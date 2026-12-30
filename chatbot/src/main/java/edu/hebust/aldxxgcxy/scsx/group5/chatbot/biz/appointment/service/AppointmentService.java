@@ -2,6 +2,7 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.AppointmentRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.AppointmentResponse;
@@ -12,7 +13,6 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TextSupport;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.support.TimeSupport;
-import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.LikeEscape;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageQuery;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.PageResult;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.member.dto.MemberBrief;
@@ -69,17 +69,25 @@ public class AppointmentService {
             wrapper.eq(Appointment::getMemberId, memberId);
         }
         if (memberName != null && !memberName.isBlank()) {
-            wrapper.apply("member_name LIKE CONCAT('%', {0}, '%') " + LikeEscape.ESCAPE_SQL,
-                    LikeEscape.escape(memberName.trim()));
+            List<Long> ids = memberService.findIdsByNameLike(memberName);
+            if (ids.isEmpty()) {
+                return PageResult.of(List.of(), 0, p, s);
+            }
+            wrapper.in(Appointment::getMemberId, ids);
         }
         wrapper.orderByDesc(Appointment::getAppointTime).orderByDesc(Appointment::getId);
         IPage<Appointment> result = appointmentMapper.selectPage(new Page<>(p, s), wrapper);
-        List<AppointmentResponse> list = result.getRecords().stream().map(AppointmentResponse::from).toList();
+        List<Long> memberIds = result.getRecords().stream().map(Appointment::getMemberId).toList();
+        Map<Long, String> names = memberService.namesByIdsIncludingDeleted(memberIds);
+        List<AppointmentResponse> list = result.getRecords().stream()
+                .map(appointment -> AppointmentResponse.from(appointment, names.get(appointment.getMemberId())))
+                .toList();
         return PageResult.of(list, result.getTotal(), p, s);
     }
 
     public AppointmentResponse get(Long id) {
-        return AppointmentResponse.from(require(id));
+        Appointment appointment = require(id);
+        return AppointmentResponse.from(appointment, requireMemberName(appointment.getMemberId()));
     }
 
     public Appointment require(Long id) {
@@ -116,7 +124,7 @@ public class AppointmentService {
         appointment.setCreateTime(now);
         appointment.setUpdateTime(now);
         appointmentMapper.insert(appointment);
-        return AppointmentResponse.from(appointment);
+        return AppointmentResponse.from(appointment, member.name());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -137,16 +145,19 @@ public class AppointmentService {
         }
         String remark = TextSupport.optionalText(request.getRemark(), "备注", 500);
 
-        Appointment upd = new Appointment();
-        upd.setId(id);
-        upd.setMemberId(member.id());
-        upd.setMemberName(member.name());
-        upd.setProject(project);
-        upd.setAppointTime(appointTime);
-        upd.setRemark(remark);
-        upd.setUpdateTime(LocalDateTime.now());
-        appointmentMapper.updateById(upd);
-        return AppointmentResponse.from(require(id));
+        int changed = appointmentMapper.update(null, Wrappers.<Appointment>lambdaUpdate()
+                .eq(Appointment::getId, id)
+                .in(Appointment::getStatus, STATUS_PENDING, STATUS_CONFIRMED)
+                .set(Appointment::getMemberId, member.id())
+                .set(Appointment::getMemberName, member.name())
+                .set(Appointment::getProject, project)
+                .set(Appointment::getAppointTime, appointTime)
+                .set(Appointment::getRemark, remark)
+                .set(Appointment::getUpdateTime, LocalDateTime.now()));
+        if (changed == 0) {
+            throw new BizException(ErrorCode.STATE_ERROR, "预约状态已变化或不可修改，请刷新后重试");
+        }
+        return AppointmentResponse.from(require(id), member.name());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -159,7 +170,8 @@ public class AppointmentService {
         if (changed == 0) {
             throw new BizException(ErrorCode.STATE_ERROR, "预约状态已变化，请刷新后重试");
         }
-        return AppointmentResponse.from(require(id));
+        Appointment updated = require(id);
+        return AppointmentResponse.from(updated, requireMemberName(updated.getMemberId()));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -169,7 +181,12 @@ public class AppointmentService {
         if (STATUS_CONFIRMED.equals(existing.getStatus()) || STATUS_DONE.equals(existing.getStatus())) {
             throw new BizException(ErrorCode.STATE_ERROR, "已确认或已完成的预约不可删除，请先取消");
         }
-        appointmentMapper.deleteById(id);
+        int deleted = appointmentMapper.delete(Wrappers.<Appointment>lambdaQuery()
+                .eq(Appointment::getId, id)
+                .in(Appointment::getStatus, STATUS_PENDING, STATUS_CANCELLED));
+        if (deleted == 0) {
+            throw new BizException(ErrorCode.STATE_ERROR, "预约状态已变化或不可删除，请刷新后重试");
+        }
     }
 
     public void assertTransition(String from, String target) {
@@ -182,6 +199,10 @@ public class AppointmentService {
         if (!TRANSITIONS.getOrDefault(from, Set.of()).contains(target)) {
             throw new BizException(ErrorCode.STATE_ERROR, "预约状态不能从 " + from + " 转为 " + target);
         }
+    }
+
+    private String requireMemberName(Long memberId) {
+        return memberService.namesByIdsIncludingDeleted(List.of(memberId)).getOrDefault(memberId, "");
     }
 
     public static String normalizeStatus(String raw) {

@@ -23,12 +23,20 @@ export const useAuthStore = defineStore('auth', {
       this.restoreError = ''
       localStorage.setItem(TOKEN_KEY, session.token)
     },
-    clearSession() {
+    async clearSession() {
       this.token = ''
       this.user = null
       this.initialized = true
       this.restoreError = ''
       localStorage.removeItem(TOKEN_KEY)
+      try {
+        const { useChatStore } = await import('@/stores/chat')
+        const chat = useChatStore()
+        chat.stop()
+        chat.resetSession()
+      } catch {
+        // Pinia 尚未初始化时忽略清理
+      }
     },
     async login(credentials) {
       const session = await authApi.login(credentials)
@@ -51,7 +59,7 @@ export const useAuthStore = defineStore('auth', {
         return true
       } catch (error) {
         if ([40100, 40101, 40102].includes(Number(error?.code))) {
-          this.clearSession()
+          await this.clearSession()
         } else {
           this.restoreError = error.message || '登录状态恢复失败'
         }
@@ -66,7 +74,7 @@ export const useAuthStore = defineStore('auth', {
           await authApi.logout()
         }
       } finally {
-        this.clearSession()
+        await this.clearSession()
       }
     },
     async updateProfile(payload) {
@@ -75,7 +83,7 @@ export const useAuthStore = defineStore('auth', {
     },
     async changePassword(payload) {
       await authApi.changePassword(payload)
-      this.clearSession()
+      await this.clearSession()
     },
   },
 })

@@ -24,7 +24,7 @@ public class ToolCallLogger {
             row.setArgsMasked(truncate(MaskUtil.maskJson(args), 500));
             row.setResultSummary(truncate(MaskUtil.maskJson(result), 500));
             row.setSuccess(success ? 1 : 0);
-            row.setErrorMsg(truncate(errorMsg, 500));
+            row.setErrorMsg(truncate(MaskUtil.maskJson(errorMsg), 500));
             row.setDurationMs(durationMs);
             row.setCreateTime(LocalDateTime.now());
             toolCallLogMapper.insert(row);

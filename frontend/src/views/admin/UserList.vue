@@ -107,6 +107,10 @@ const resultDialogVisible = ref(false)
 const passwordResult = ref(null)
 
 function openReset(row) {
+  if (row.id === currentUserId.value) {
+    ElMessage.warning('当前账号请在账户设置中修改密码')
+    return
+  }
   resetTarget.value = row
   resetPasswordInput.value = ''
   resetDialogVisible.value = true
@@ -236,7 +240,11 @@ onMounted(fetchUsers)
                 <el-button link type="primary" :disabled="row.id === currentUserId" @click="toggleRole(row)">
                   {{ row.role === 'admin' ? '设为普通用户' : '设为管理员' }}
                 </el-button>
-                <el-button link type="primary" :icon="Lock" @click="openReset(row)">重置密码</el-button>
+                <el-tooltip :disabled="row.id !== currentUserId" content="当前账号请在账户设置中修改密码" placement="top">
+                  <span>
+                    <el-button link type="primary" :icon="Lock" :disabled="row.id === currentUserId" @click="openReset(row)">重置密码</el-button>
+                  </span>
+                </el-tooltip>
               </template>
             </el-table-column>
             <template #empty><EmptyState text="暂无用户" /></template>

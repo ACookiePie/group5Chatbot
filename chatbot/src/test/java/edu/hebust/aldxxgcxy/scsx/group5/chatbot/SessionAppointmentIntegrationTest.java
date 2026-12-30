@@ -411,6 +411,57 @@ class SessionAppointmentIntegrationTest {
     }
 
     @Test
+    void appointmentMemberNameFollowsRenameAndDeletedMember() throws Exception {
+        TestUser user = register("appt_member_rename");
+        TestMember member = createMember("预约改名前");
+        String future = TimeSupport.formatDateTime(LocalDateTime.now().plusDays(2).withNano(0));
+
+        MvcResult created = mockMvc.perform(post("/api/appointments")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonUtil.toJson(Map.of(
+                                "memberId", member.id(), "project", "改名校验预约", "appointTime", future))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.memberName").value("预约改名前"))
+                .andReturn();
+        long appointmentId = ((Number) data(created).get("id")).longValue();
+
+        MemberEntity rename = new MemberEntity();
+        rename.setId(member.id());
+        rename.setName("预约改名后");
+        memberMapper.updateById(rename);
+
+        mockMvc.perform(get("/api/appointments/" + appointmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.memberName").value("预约改名后"));
+        MvcResult byNewName = mockMvc.perform(get("/api/appointments")
+                        .param("memberName", "预约改名后")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(containsId(listData(byNewName), appointmentId));
+        MvcResult byOldName = mockMvc.perform(get("/api/appointments")
+                        .param("memberName", "预约改名前")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, ((Number) data(byOldName).get("total")).intValue());
+
+        memberMapper.deleteById(member.id());
+        mockMvc.perform(get("/api/appointments/" + appointmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.memberName").value("预约改名后"));
+        MvcResult afterDelete = mockMvc.perform(get("/api/appointments")
+                        .param("memberName", "预约改名后")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(containsId(listData(afterDelete), appointmentId));
+    }
+
+    @Test
     void serviceOrderCrudStatusAndMemberNameEscaping() throws Exception {
         TestUser u2 = register("order_user_a");
         TestMember member = createMember("测试会员丙");
@@ -633,6 +684,13 @@ class SessionAppointmentIntegrationTest {
                 () -> appointmentQueryTool.proposeCreateAppointment(member.id(), null, "缺少上下文",
                         future, "", missingContext));
         assertEquals(ErrorCode.BAD_REQUEST, missing.getErrorCode());
+        ToolContext missingUserContext = new ToolContext(Map.of(
+                ToolRegistry.CTX_SESSION_ID, 1L, ToolRegistry.CTX_MESSAGE_ID, 9100L));
+        BizException missingUser = assertThrows(BizException.class,
+                () -> appointmentQueryTool.proposeCreateAppointment(member.id(), null, "缺少用户上下文",
+                        future, "", missingUserContext));
+        assertEquals(ErrorCode.BAD_REQUEST, missingUser.getErrorCode());
+        assertTrue(missingUser.getMessage().contains(PendingActionService.MSG_MISSING_CONTEXT));
         ToolContext ctx1 = new ToolContext(Map.of(ToolRegistry.CTX_USER_ID, u2.id(),
                 ToolRegistry.CTX_SESSION_ID, 1L, ToolRegistry.CTX_MESSAGE_ID, 9101L));
         BizException ambiguous = assertThrows(BizException.class,
@@ -809,6 +867,33 @@ class SessionAppointmentIntegrationTest {
         assertEquals("原子编辑后", atomicUpdated.getContent());
         assertEquals(1, messageService.listRecent(atomicSid, 10).size());
         assertEquals("原子编辑后", messageService.listRecent(atomicSid, 10).get(0).getContent());
+    }
+
+    @Test
+    void recoverStuckStreamingMessageMarksErrorAndTerminalUpdateIsGuarded() throws Exception {
+        TestUser owner = register("stream_recover");
+        MvcResult created = mockMvc.perform(post("/api/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long sid = ((Number) data(created).get("id")).longValue();
+        ChatMessage userMsg = messageService.appendUserMessage(sid, owner.id(), "问题", "qwen-plus", null);
+        ChatMessage assistant = messageService.appendAssistantMessage(sid, owner.id(), "qwen-plus");
+
+        assertTrue(messageService.recoverStuckStreamingMessages() >= 1);
+        ChatMessage recovered = messageService.listRecent(sid, 10).stream()
+                .filter(item -> item.getId().equals(assistant.getId()))
+                .findFirst().orElseThrow();
+        assertEquals("error", recovered.getStatus());
+        assertEquals("服务重启，流式响应已中断", recovered.getErrorMsg());
+        // 已被回收为终态的消息不再允许再次写终态，返回 null 且不覆盖
+        assertEquals(null, messageService.updateAssistantMessage(sid, owner.id(), assistant.getId(),
+                "迟到内容", "success", null, 1, 1, null));
+        assertEquals("error", java.util.Objects.requireNonNull(messageService.listRecent(sid, 10).stream()
+                .filter(item -> item.getId().equals(assistant.getId())).findFirst().orElse(null)).getStatus());
+        assertNotNull(userMsg.getId());
     }
 
     private TestUser register(String username) throws Exception {
