@@ -2,6 +2,7 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.ServiceOrderRequest;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.ServiceOrderResponse;
@@ -139,15 +140,18 @@ public class ServiceOrderService {
         LocalDateTime startTime = TimeSupport.parseDateTime(request.getStartTime(), "开始时间");
         String materialNote = TextSupport.optionalText(request.getMaterialNote(), "耗材备注", 500);
 
-        ServiceOrder upd = new ServiceOrder();
-        upd.setId(id);
-        upd.setMemberId(member.id());
-        upd.setProject(project);
-        upd.setServerName(serverName);
-        upd.setStartTime(startTime);
-        upd.setMaterialNote(materialNote);
-        upd.setUpdateTime(LocalDateTime.now());
-        serviceOrderMapper.updateById(upd);
+        int changed = serviceOrderMapper.update(null, Wrappers.<ServiceOrder>lambdaUpdate()
+                .eq(ServiceOrder::getId, id)
+                .eq(ServiceOrder::getStatus, STATUS_IN_PROGRESS)
+                .set(ServiceOrder::getMemberId, member.id())
+                .set(ServiceOrder::getProject, project)
+                .set(ServiceOrder::getServerName, serverName)
+                .set(ServiceOrder::getStartTime, startTime)
+                .set(ServiceOrder::getMaterialNote, materialNote)
+                .set(ServiceOrder::getUpdateTime, LocalDateTime.now()));
+        if (changed == 0) {
+            throw new BizException(ErrorCode.STATE_ERROR, "服务单状态已变化或不可修改，请刷新后重试");
+        }
         return ServiceOrderResponse.from(require(id), member.name());
     }
 
@@ -172,7 +176,12 @@ public class ServiceOrderService {
         if (STATUS_IN_PROGRESS.equals(existing.getStatus())) {
             throw new BizException(ErrorCode.STATE_ERROR, "进行中的服务单不可删除，请先完成或取消");
         }
-        serviceOrderMapper.deleteById(id);
+        int deleted = serviceOrderMapper.delete(Wrappers.<ServiceOrder>lambdaQuery()
+                .eq(ServiceOrder::getId, id)
+                .in(ServiceOrder::getStatus, STATUS_DONE, STATUS_CANCELLED));
+        if (deleted == 0) {
+            throw new BizException(ErrorCode.STATE_ERROR, "服务单状态已变化或不可删除，请刷新后重试");
+        }
     }
 
     public void assertTransition(String from, String target) {

@@ -12,16 +12,19 @@ import java.time.format.DateTimeFormatter;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class FileStorageService {
 
     private static final long MAX_BYTES = 5L * 1024 * 1024;
     private static final int MAGIC_BYTES = 12;
+    private static final int MAX_ORIGINAL_NAME_LENGTH = 255;
     private static final Set<String> ALLOWED_EXT = Set.of("png", "jpg", "jpeg", "webp");
 
     private final UploadFileMapper uploadFileMapper;
@@ -36,9 +39,9 @@ public class FileStorageService {
         if (file.getSize() > MAX_BYTES) {
             throw new BizException(ErrorCode.BAD_REQUEST, "图片不能超过 5MB");
         }
-        String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
-        String ext = original.contains(".")
-                ? original.substring(original.lastIndexOf('.') + 1).toLowerCase() : "";
+        String rawOriginal = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        String ext = rawOriginal.contains(".")
+                ? rawOriginal.substring(rawOriginal.lastIndexOf('.') + 1).toLowerCase() : "";
         if (!ALLOWED_EXT.contains(ext)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "仅支持 png、jpg、jpeg、webp 图片");
         }
@@ -54,6 +57,8 @@ public class FileStorageService {
         if (!normalizedExt.equals(detectedType)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "文件内容与扩展名不一致");
         }
+        String original = rawOriginal.length() > MAX_ORIGINAL_NAME_LENGTH
+                ? rawOriginal.substring(0, MAX_ORIGINAL_NAME_LENGTH) : rawOriginal;
         String month = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMM"));
         String relative = month + "/" + UUID.randomUUID() + "." + ext;
         Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
@@ -65,7 +70,11 @@ public class FileStorageService {
             Files.createDirectories(target.getParent());
             file.transferTo(target.toFile());
         } catch (IOException e) {
+            deleteQuietly(target);
             throw new BizException(ErrorCode.INTERNAL_ERROR, "文件保存失败");
+        } catch (RuntimeException e) {
+            deleteQuietly(target);
+            throw e;
         }
         UploadFile row = new UploadFile();
         row.setUserId(userId);
@@ -75,8 +84,21 @@ public class FileStorageService {
         row.setMime(mimeFor(detectedType));
         row.setSizeBytes(file.getSize());
         row.setCreateTime(LocalDateTime.now());
-        uploadFileMapper.insert(row);
+        try {
+            uploadFileMapper.insert(row);
+        } catch (RuntimeException e) {
+            deleteQuietly(target);
+            throw e;
+        }
         return row;
+    }
+
+    private static void deleteQuietly(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException e) {
+            log.warn("failed to clean orphan upload file {}: {}", path, e.getMessage());
+        }
     }
 
     private static String detectImageType(MultipartFile file) {

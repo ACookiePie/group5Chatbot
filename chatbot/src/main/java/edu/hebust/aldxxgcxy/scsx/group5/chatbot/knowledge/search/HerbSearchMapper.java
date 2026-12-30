@@ -17,9 +17,12 @@ public interface HerbSearchMapper {
 
     @Select("SELECT id AS knowledgeId, name, alias, category, effects, notes, contraindication, source, 1 AS score "
             + "FROM herb_knowledge WHERE deleted = 0 AND status = 1 AND ("
-            + "name LIKE CONCAT('%', #{query}, '%') OR alias LIKE CONCAT('%', #{query}, '%') "
-            + "OR effects LIKE CONCAT('%', #{query}, '%') OR notes LIKE CONCAT('%', #{query}, '%')) "
-            + "ORDER BY id LIMIT #{topK}")
+            + "name LIKE CONCAT('%', #{query}, '%') ESCAPE '!' "
+            + "OR alias LIKE CONCAT('%', #{query}, '%') ESCAPE '!' "
+            + "OR effects LIKE CONCAT('%', #{query}, '%') ESCAPE '!' "
+            + "OR notes LIKE CONCAT('%', #{query}, '%') ESCAPE '!') "
+            + "ORDER BY (name LIKE CONCAT('%', #{query}, '%') ESCAPE '!') DESC, "
+            + "(alias LIKE CONCAT('%', #{query}, '%') ESCAPE '!') DESC, id LIMIT #{topK}")
     List<KnowledgeHit> likeSearch(@Param("query") String query, @Param("topK") int topK);
 
     @Select("SELECT id AS knowledgeId, name, alias, category, effects, notes, contraindication, source, 1 AS score "

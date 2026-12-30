@@ -1,5 +1,6 @@
 package edu.hebust.aldxxgcxy.scsx.group5.chatbot.knowledge.search;
 
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.LikeEscape;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +29,7 @@ public class DefaultKnowledgeSearchService implements KnowledgeSearchService {
             log.warn("fulltext search failed, fallback to like: {}", e.getMessage());
         }
         try {
-            List<KnowledgeHit> hits = herbSearchMapper.likeSearch(cleaned, topK);
+            List<KnowledgeHit> hits = herbSearchMapper.likeSearch(LikeEscape.escape(cleaned), topK);
             return hits == null ? List.of() : hits;
         } catch (Exception e) {
             log.warn("like search failed: {}", e.getMessage());

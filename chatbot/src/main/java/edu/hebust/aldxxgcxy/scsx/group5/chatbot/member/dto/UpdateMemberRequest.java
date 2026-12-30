@@ -33,4 +33,15 @@ public record UpdateMemberRequest(
         @Size(max = 500, message = "备注最多 500 个字符")
         String remark
 ) {
+    public UpdateMemberRequest {
+        name = normalize(name);
+        phone = normalize(phone);
+        gender = normalize(gender);
+        level = normalize(level);
+        remark = normalize(remark);
+    }
+
+    private static String normalize(String value) {
+        return value == null ? null : value.trim();
+    }
 }
