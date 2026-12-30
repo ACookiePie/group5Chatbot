@@ -40,7 +40,8 @@
 | 方法 | 路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | GET | `/api/health` | 健康检查，返回 `"up"` | 已实现 |
-| GET | `/api/models` | 可选模型列表，返回 `{ defaultModel, models:[{name,label,vision,tools}] }` | 已实现 |
+| GET | `/api/models` | 当前用户 AI 对话可选模型：个人默认服务启用时返回该服务已勾选且平台已启用的模型，否则返回平台已启用模型；返回 `{ defaultModel, models:[{name,label,vision,tools,alias,...}] }`。无可选模型时 `models` 为空、`defaultModel` 为 null，不回退到全部目录 | 已实现 |
+| GET | `/api/models/catalog` | 平台已启用模型目录（偏好设置勾选模型用），返回 `{ models:[{name,label,vision,tools,alias,...}] }` | 已实现 |
 | POST | `/api/upload/image` | 图片上传，form-data 字段 `file`，校验扩展名、MIME 与文件魔数，超过 5MB 或缺少 `file` 返回 `40001`；`original_name` 超过 255 字符时截断，写盘或落库失败会清理已写文件；返回 `{ url, fileId }` | 已实现 |
 | POST | `/api/assistant/actions/{id}/confirm` | 确认待确认写操作，返回 `{ actionId, status, resultJson }` | 已实现 |
 
@@ -148,7 +149,7 @@ SSE 事件（`event:` + 单行 JSON `data:`）：
 > 边界：这里只管理个人级配置（主题、个人 AI 服务、个人密钥与模型参数、个人用量），不能编辑平台模型目录或平台级 Key。未配置个人服务或 ctive 为空串时回退到管理员在「平台配置」维护的平台默认配置。
 - GET /api/settings 返回当前用户的 theme（system/light/dark）、active（服务 ID，空串回退平台）、services 数组。PUT /api/settings 提交完整配置，返回脱敏结果。
 - PUT /api/settings/theme 仅更新主题，请求体 `{"theme":"light|dark|system"}`，不受已保存服务模型停用或域名解析状态影响。
-- 服务包含 id、name、baseUrl（公网 HTTPS）、enabled、model（默认）、models（平台模型 ID 数组）、options（模型 ID 对应 alias 与 params）。params 支持 temperature、maxTokens、contextWindow、reasoningEffort。contextWindow 由 2 号用于本地历史裁剪（估算 token 上限，未配置或非正数时回退 6000），只随 ModelConfig 下发，不传给供应商。key 仅写入，读取时为空串，mask 为脱敏值。保留原地址时空 key 沿用旧密钥，新增或改地址必须提供密钥；保存时仅对新增或 baseUrl 变更的服务重新解析和校验域名。若原服务全部模型下架，前端停用该服务并清空默认选择。提交空模型列表且未更改地址和密钥时，后端保留原服务的加密配置并禁止调用，其他服务仍可独立保存。
+- 服务只包含 id、name、baseUrl（公网 HTTPS）、enabled、model（默认模型）、models（从平台已启用模型目录勾选的模型 ID 数组）。个人服务不再支持模型别名、温度、最大输出、上下文窗口、思考等级等参数，传入 `params` 或非空 `options` 会被拒绝（40001）；这些参数由管理员在平台配置按模型统一维护。保存时校验 `models` 必须全部属于平台已启用模型且 `model` 在 `models` 内。key 仅写入，读取时为空串，mask 为脱敏值；保留原地址时空 key 沿用旧密钥，新增或改地址必须提供密钥；仅对新增或 baseUrl 变更的服务解析校验域名。若原服务全部模型被停用/移除，前端停用该服务并清空默认选择；提交空模型列表且未改地址和密钥时后端保留原加密配置，其他服务仍可独立保存。
 - `PUT /api/settings` 的 `key` 不能超过 320 UTF-8 字节（保证 AES-GCM+Base64 密文可写入 `api_key_enc` 列）。
 - GET /api/usage/summary 和 GET /api/usage/logs 支持 start、end（yyyy-MM-dd，含首尾日）、model、type（chat/tool）、status（success/error/aborted）。仅查询本人记录，不含 demo。
 - 汇总返回 calls、sessions、messages、prompt、completion、tokens、successes、errors、aborted、daily（dayKey、prompt、completion、tokens、calls）、byModel（model、tokens、calls）和 modelNames。
@@ -279,8 +280,8 @@ AI 工具（5 号）：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/admin/config` | 返回 `{ defaultModel, models: [{ name, label, vision, tools }], registerEnabled, platformBaseUrl, platformApiKeyMasked, platformApiKeyConfigured }`；不返回密钥明文/密文 |
-| PUT | `/api/admin/config` | 局部更新：`{ defaultModel?, models?, registerEnabled?, platformBaseUrl?, apiKey?, clearPlatformApiKey? }`；`apiKey` 用 AES-GCM 加密存 `platform_api_key_enc` 并生成脱敏 `platform_api_key_mask`，留空不覆盖已有 Key，`clearPlatformApiKey: true` 清空；`registerEnabled` 写入 `register_enabled` 并即时影响注册接口；`defaultModel` 必须在 `models` 列表中；`platformBaseUrl` 为空或 `http(s)://` 开头 |
+| GET | `/api/admin/config` | 返回 `{ defaultModel, models: [{ name, label, vision, tools, alias, enabled, temperature, maxTokens, reasoningEffort, contextWindow }], registerEnabled, platformBaseUrl, platformApiKeyMasked, platformApiKeyConfigured }`；不返回密钥明文/密文。默认模型必须是已启用的目录模型 |
+| PUT | `/api/admin/config` | 局部更新：`{ defaultModel?, models?, registerEnabled?, platformBaseUrl?, apiKey?, clearPlatformApiKey? }`；`models` 中每项可带 `alias`、`enabled`、`temperature`（0–2）、`maxTokens`（1–32768）、`contextWindow`（>0）、`reasoningEffort`（off/minimal/low/medium/high/xhigh/max）；仅管理员（admin）可调用，普通用户 40300；`apiKey` AES-GCM 加密保存并脱敏，留空不覆盖，`clearPlatformApiKey: true` 清空；`registerEnabled` 即时生效；`defaultModel` 必须在已启用模型目录中；`platformBaseUrl` 为空或 `http(s)://` 开头 |
 
 #### 审计与限流配置
 

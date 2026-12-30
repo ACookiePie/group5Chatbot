@@ -86,12 +86,17 @@ export const useChatStore = defineStore('chat', {
     },
     applySession(session) {
       this.session = session ? { ...session } : null
-      if (session?.model) this.selectedModel = session.model
+      if (session?.model && this.models.some((item) => item.name === session.model)) {
+        this.selectedModel = session.model
+      }
     },
     syncSession(session) {
       if (session && this.session && session.id === this.session.id) {
         this.session = { ...this.session, ...session }
-        if (!this.isStreaming && session.model) this.selectedModel = session.model
+        if (!this.isStreaming && session.model
+          && this.models.some((item) => item.name === session.model)) {
+          this.selectedModel = session.model
+        }
       }
     },
     async openSession(id) {

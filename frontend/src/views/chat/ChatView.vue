@@ -48,7 +48,10 @@
         class="chat-models-empty"
         role="status"
       >
-        平台暂未配置可用模型，请联系管理员在「平台配置」中添加平台模型目录。
+        <span>当前没有可用模型，请前往偏好设置勾选平台已启用的模型。</span>
+        <el-button size="small" @click="router.push('/settings')"
+          >前往偏好设置</el-button
+        >
       </div>
 
       <div ref="scrollRef" class="chat-messages">

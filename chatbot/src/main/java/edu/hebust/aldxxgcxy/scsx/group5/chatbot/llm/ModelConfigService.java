@@ -35,45 +35,62 @@ public class ModelConfigService {
     }
 
     public ModelConfig resolve(Long userId, String requestedModel) {
-        String baseUrl = null;
-        String apiKey = null;
-        String model = null;
-        ModelParams params = null;
-        UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
-        if (provider != null && userId != null) {
-            ModelConfig userConfig = provider.load(userId, requestedModel);
-            if (userConfig != null) {
-                if (userConfig.personal()) return userConfig;
-                baseUrl = userConfig.baseUrl();
-                apiKey = userConfig.apiKey();
-                model = userConfig.model();
-                params = userConfig.params();
-            }
-        }
-        if (isBlank(baseUrl)) {
-            baseUrl = platformConfigService.get("platform_base_url");
-        }
+        String baseUrl = platformConfigService.get("platform_base_url");
         if (isBlank(baseUrl)) {
             baseUrl = envBaseUrl;
         }
-        if (isBlank(apiKey)) {
-            String encrypted = platformConfigService.get("platform_api_key_enc");
-            if (!isBlank(encrypted)) {
-                apiKey = aesUtil.decrypt(encrypted);
-            }
+        String apiKey = null;
+        String encrypted = platformConfigService.get("platform_api_key_enc");
+        if (!isBlank(encrypted)) {
+            apiKey = aesUtil.decrypt(encrypted);
         }
         if (isBlank(apiKey)) {
             apiKey = envApiKey;
         }
+        List<ModelInfo> catalog = chatModels(userId);
+        ModelInfo chosen;
         if (!isBlank(requestedModel)) {
-            model = requestedModel;
-        } else if (isBlank(model)) {
-            model = defaultModel();
+            chosen = findByName(catalog, requestedModel);
+            if (chosen == null) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "当前模型不可用，请在偏好设置中重新选择模型");
+            }
+        } else {
+            chosen = findByName(catalog, chatDefaultModel(userId, catalog));
+            if (chosen == null && !catalog.isEmpty()) {
+                chosen = catalog.get(0);
+            }
         }
-        if (isBlank(baseUrl) || isBlank(apiKey) || isBlank(model)) {
+        if (chosen == null) {
+            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED, "当前没有可用模型，请前往偏好设置勾选平台已启用的模型");
+        }
+        if (isBlank(baseUrl) || isBlank(apiKey)) {
             throw new BizException(ErrorCode.LLM_NOT_CONFIGURED);
         }
-        return new ModelConfig(baseUrl, apiKey, model, params);
+        return new ModelConfig(baseUrl, apiKey, chosen.name(), chosen.toParams());
+    }
+
+    public List<ModelInfo> chatModels(Long userId) {
+        UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
+        if (provider != null && userId != null) {
+            List<ModelInfo> personal = provider.chatModels(userId);
+            if (personal != null) {
+                return personal;
+            }
+        }
+        return listModels();
+    }
+
+    public String chatDefaultModel(Long userId, List<ModelInfo> available) {
+        List<ModelInfo> models = available == null ? chatModels(userId) : available;
+        UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
+        boolean personal = provider != null && userId != null && provider.chatModels(userId) != null;
+        String preferred = personal
+                ? provider.chatDefaultModel(userId)
+                : defaultModel();
+        if (preferred != null && findByName(models, preferred) != null) {
+            return preferred;
+        }
+        return models.isEmpty() ? null : models.get(0).name();
     }
 
     public String defaultModel() {
@@ -84,6 +101,18 @@ public class ModelConfigService {
         return isBlank(envDefaultModel) ? null : envDefaultModel;
     }
 
+    public ModelInfo findEnabled(String name) {
+        return findByName(listModels(), name);
+    }
+
+    private static ModelInfo findByName(List<ModelInfo> models, String name) {
+        if (name == null || name.isBlank()) {
+            return null;
+        }
+        return models.stream().filter(m -> name.equals(m.name())).findFirst().orElse(null);
+    }
+
+    /** 平台目录中已启用的模型。 */
     public List<ModelInfo> listModels() {
         String json = platformConfigService.get("models");
         if (isBlank(json)) {
@@ -97,6 +126,7 @@ public class ModelConfigService {
             }
             return models.stream()
                     .filter(item -> item != null && item.name() != null && !item.name().isBlank())
+                    .filter(ModelInfo::enabledOrDefault)
                     .toList();
         } catch (Exception e) {
             log.error("platform_config.models 解析失败: {}", e.getMessage());

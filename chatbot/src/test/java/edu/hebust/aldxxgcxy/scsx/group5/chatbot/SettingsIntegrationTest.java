@@ -66,12 +66,12 @@ class SettingsIntegrationTest {
         long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
         db.update("insert into platform_config(config_key,config_value) values('models',?) on duplicate key update config_value=values(config_value)",
             """
-            [{"name":"sample","label":"test","vision":false,"tools":false},{"name":"other","label":"other","vision":false,"tools":false}]
+            [{"name":"sample","label":"test","vision":false,"tools":false,"enabled":true,"temperature":0.7,"maxTokens":4096,"contextWindow":8192,"reasoningEffort":"low"},{"name":"other","label":"other","vision":false,"tools":false,"enabled":true}]
             """);
         String payload="""
             {"theme":"system","active":"b","services":[
             {"id":"a","name":"first","baseUrl":"https://1.1.1.1","enabled":true,"model":"sample","key":"sample-secret-1111"},
-            {"id":"b","name":"second","baseUrl":"https://8.8.8.8","enabled":true,"model":"sample","key":"sample-secret-2222","models":["sample","other"],"options":{"sample":{"alias":"A","params":{"reasoningEffort":"low"}},"other":{"alias":"B","params":{"temperature":0.7,"maxTokens":4096,"contextWindow":8192}}}}]}
+            {"id":"b","name":"second","baseUrl":"https://8.8.8.8","enabled":true,"model":"sample","key":"sample-secret-2222","models":["sample","other"]}]}
             """;
         var response=mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(jsonPath("$.code").value(0))
@@ -88,14 +88,18 @@ class SettingsIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(payload.replace("1.1.1.1",host)))
                 .andExpect(jsonPath("$.code").value(40001));
         }
-        assertThat(provider.load(uid).apiKey()).isEqualTo("sample-secret-2222");
-        assertThat(provider.load(uid,"other").params().temperature()).isEqualTo(0.7);
-        assertThat(provider.load(uid,"other").params().contextWindow()).isEqualTo(8192);
-        assertThatThrownBy(() -> provider.load(uid,"custom")).isInstanceOf(BizException.class);
-        assertThat(response).contains("\"alias\":\"B\"");
-        assertThat(provider.load(uid).params().reasoningEffort()).isEqualTo("low");
+        assertThat(provider.chatDefaultModel(uid)).isEqualTo("sample");
+        assertThat(provider.chatModels(uid)).extracting(m -> m.name()).containsExactlyInAnyOrder("sample", "other");
+
+
+
+
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"sample\"","\"custom\"")))
+            .andExpect(jsonPath("$.code").value(40001));
+        mockMvc.perform(put("/api/settings").header("Authorization",auth)
+            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"models\":[\"sample\",\"other\"]",
+                "\"models\":[\"sample\",\"other\"],\"options\":{\"sample\":{\"alias\":\"A\",\"params\":{\"temperature\":0.2}}}")) )
             .andExpect(jsonPath("$.code").value(40001));
     }
 
@@ -178,7 +182,7 @@ class SettingsIntegrationTest {
             .andExpect(jsonPath("$.data.services[0].enabled").value(false))
             .andExpect(jsonPath("$.data.services[0].models[0]").value("gone"))
             .andExpect(jsonPath("$.data.services[0].key").value(""));
-        assertThat(provider.load(uid).model()).isEqualTo("live");
+        assertThat(provider.chatDefaultModel(uid)).isEqualTo("live");
     }
 
     @Autowired private edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.platform.PlatformConfigService platform;
@@ -208,7 +212,7 @@ class SettingsIntegrationTest {
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload))
             .andExpect(jsonPath("$.code").value(0));
-        assertThat(provider.load(uid).apiKey()).isEqualTo("new-secret-1234");
+        assertThat(provider.chatDefaultModel(uid)).isEqualTo("removed");
 
         String big="药".repeat(21800);
         String name="big-"+java.util.UUID.randomUUID();

@@ -2485,3 +2485,61 @@ html.dark .chat-markdown .hljs-function {
 .login-view .auth-switch a:hover {
   color: var(--accent);
 }
+
+.field-stack {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.platform-model-editor .scroll {
+  max-height: 560px;
+}
+
+.platform-model-editor .bar .el-input {
+  margin-left: auto;
+}
+
+.platform-model-editor .abilities {
+  margin-top: 10px;
+}
+
+.platform-model-editor .abilities .el-switch {
+  margin-right: 12px;
+}
+
+.service-editor .credentials.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.slider-row .el-slider {
+  flex: 1;
+  min-width: 140px;
+  margin: 0 6px;
+}
+
+.slider-row .temp-input {
+  width: 104px;
+  flex: none;
+}
+
+.slider-row .el-slider__marks-text {
+  white-space: nowrap;
+}
+
+.slider-row .el-slider__marks-stop:first-child {
+  display: none;
+}
+
+.slider-row .el-slider__marks > .el-slider__marks-text:first-child {
+  transform: translateX(0);
+}
+
+.slider-row .el-slider__marks > .el-slider__marks-text:last-child {
+  transform: translateX(-100%);
+}

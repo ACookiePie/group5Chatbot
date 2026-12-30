@@ -14,6 +14,22 @@ public record ModelOption(
 
         Boolean vision,
 
-        Boolean tools
+        Boolean tools,
+
+        @Size(max = 64, message = "模型别名不能超过 64 字")
+        String alias,
+
+        Boolean enabled,
+
+        Double temperature,
+
+        Integer maxTokens,
+
+        String reasoningEffort,
+
+        Integer contextWindow
 ) {
+    public ModelOption(String name, String label, Boolean vision, Boolean tools) {
+        this(name, label, vision, tools, "", true, null, null, null, null);
+    }
 }
