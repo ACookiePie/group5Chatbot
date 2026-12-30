@@ -1,13 +1,17 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowDown, ArrowRight, Delete, Plus, Refresh, Search } from '@element-plus/icons-vue'
-import { fetchPlatformModels, getPlatformConfig, updatePlatformConfig } from '@/api/admin/config'
+import { ArrowDown, ArrowRight, Delete, Plus, Refresh } from '@element-plus/icons-vue'
+import {
+  fetchPlatformModels,
+  getPlatformConfig,
+  updatePlatformConfig,
+} from '@/api/admin/config'
 
 const loading = ref(false)
 const saving = ref(false)
+const fetching = ref(false)
 const loadError = ref('')
-const fetchLoading = ref(false)
 const configMeta = reactive({
   apiKeyConfigured: false,
   apiKeyMasked: '',
@@ -20,21 +24,47 @@ const configForm = reactive({
   apiKey: '',
   clearPlatformApiKey: false,
 })
+let modelKey = 0
+const contextPresets = [32768, 65536, 131072, 200000]
+const maxTokenPresets = [1024, 4096, 8192, 16384]
+const reasoningLevels = [
+  { value: null, label: '未设置' },
+  { value: 'off', label: '关闭' },
+  { value: 'minimal', label: '最低' },
+  { value: 'low', label: '低' },
+  { value: 'medium', label: '中' },
+  { value: 'high', label: '高' },
+  { value: 'xhigh', label: '超高' },
+  { value: 'max', label: '最高' },
+]
+const enabledModels = computed(() =>
+  configForm.models.filter(
+    (item) => (item.name || '').trim() && item.enabled !== false,
+  ),
+)
 
-function applyConfig(config) {
-  configForm.defaultModel = config.defaultModel || ''
-  configForm.models = (config.models || []).map((item) => ({
+function numberOrNull(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+function createModel(item = {}) {
+  return {
+    key: ++modelKey,
+    open: false,
     name: item.name || '',
     label: item.label || '',
-    vision: Boolean(item.vision),
-    tools: Boolean(item.tools),
     alias: item.alias || '',
     enabled: item.enabled !== false,
-    temperature: item.temperature ?? null,
-    maxTokens: item.maxTokens ?? null,
-    reasoningEffort: item.reasoningEffort || '',
-    contextWindow: item.contextWindow ?? null,
-  }))
+    vision: Boolean(item.vision),
+    tools: Boolean(item.tools),
+    temperature: numberOrNull(item.temperature),
+    maxTokens: numberOrNull(item.maxTokens),
+    reasoningEffort: item.reasoningEffort || null,
+    contextWindow: numberOrNull(item.contextWindow),
+  }
+}
+function applyConfig(config) {
+  configForm.defaultModel = config.defaultModel || ''
+  configForm.models = (config.models || []).map((item) => createModel(item))
   configForm.registerEnabled = Boolean(config.registerEnabled)
   configForm.platformBaseUrl = config.platformBaseUrl || ''
   configForm.apiKey = ''
@@ -42,7 +72,6 @@ function applyConfig(config) {
   configMeta.apiKeyConfigured = Boolean(config.platformApiKeyConfigured)
   configMeta.apiKeyMasked = config.platformApiKeyMasked || ''
 }
-
 async function load() {
   loading.value = true
   loadError.value = ''
@@ -55,104 +84,114 @@ async function load() {
     loading.value = false
   }
 }
-
-function addModel() {
-  configForm.models.push({
-    name: '',
-    label: '',
-    vision: false,
-    tools: true,
-    alias: '',
-    enabled: true,
-    temperature: null,
-    maxTokens: null,
-    reasoningEffort: '',
-    contextWindow: null,
-  })
+function ensureDefault() {
+  if (!configForm.defaultModel) return
+  const name = configForm.defaultModel.trim()
+  if (!enabledModels.value.some((item) => item.name.trim() === name)) {
+    configForm.defaultModel = ''
+  }
 }
-
+function addModel() {
+  const item = createModel({ enabled: true, tools: true })
+  item.open = true
+  configForm.models.push(item)
+}
 function removeModel(index) {
   configForm.models.splice(index, 1)
+  ensureDefault()
 }
-
-async function pullModels() {
-  if (fetchLoading.value) return
-  fetchLoading.value = true
+function setReasoning(item, level) {
+  if (level === null) {
+    item.reasoningEffort = null
+    return
+  }
+  item.reasoningEffort = item.reasoningEffort === level ? null : level
+}
+function setPreset(item, field, value) {
+  item[field] = item[field] === value ? null : value
+}
+async function fetchModels() {
+  if (fetching.value) return
+  fetching.value = true
   try {
-    const names = await fetchPlatformModels({
-      baseUrl: configForm.platformBaseUrl,
-      apiKey: configForm.apiKey,
-    })
-    const existing = new Set(configForm.models.map((m) => (m.name || '').trim()))
+    const result = await fetchPlatformModels(
+      configForm.platformBaseUrl.trim(),
+      configForm.apiKey.trim(),
+    )
+    const names = (Array.isArray(result) ? result : [])
+      .map((name) => (typeof name === 'string' ? name.trim() : ''))
+      .filter(Boolean)
+    if (!names.length) {
+      ElMessage.warning('未拉取到模型')
+      return
+    }
+    const existing = new Set(
+      configForm.models.map((item) => item.name.trim()).filter(Boolean),
+    )
     let added = 0
-    for (const name of names || []) {
-      if (!name || existing.has(name)) continue
-      configForm.models.push({
-        name,
-        label: name,
-        vision: false,
-        tools: true,
-        alias: '',
-        enabled: true,
-        temperature: null,
-        maxTokens: null,
-        reasoningEffort: '',
-        contextWindow: null,
-      })
+    for (const name of names) {
+      if (existing.has(name)) continue
       existing.add(name)
+      configForm.models.push(
+        createModel({ name, label: name, enabled: true, tools: true }),
+      )
       added += 1
     }
-    ElMessage.success(added ? "已添加 " + added + " 个模型" : "模型列表中已包含全部模型")
+    ElMessage.success(
+      added
+        ? `已拉取 ${names.length} 个模型，新增 ${added} 个`
+        : `已拉取 ${names.length} 个模型，没有新增`,
+    )
   } catch {
     // 公共请求层已统一展示错误信息
   } finally {
-    fetchLoading.value = false
+    fetching.value = false
   }
 }
-
-const modelQuery = ref("")
-const expandedModel = ref(-1)
-const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-const limits = [
-  { key: "contextWindow", label: "上下文窗口", max: 2147483647, values: [8192, 32768, 65536, 131072, 1048576] },
-  { key: "maxTokens", label: "最大输出", max: 32768, values: [1024, 4096, 8192, 16384, 32768] },
-]
-const filteredModels = computed(() => {
-  const q = modelQuery.value.trim().toLowerCase()
-  return configForm.models
-    .map((row, index) => ({ row, index }))
-    .filter(({ row }) => !q || [row.name, row.label, row.alias].join(" ").toLowerCase().includes(q))
-})
-function levelValue(row) {
-  return levels.includes(row.reasoningEffort) ? row.reasoningEffort : null
-}
-function setLevel(row, level) {
-  row.reasoningEffort = level || ""
-}
-
 async function save() {
-  const names = configForm.models
-    .filter((item) => item.enabled !== false)
-    .map((item) => (item.name || '').trim())
-    .filter(Boolean)
-  if (configForm.defaultModel && !names.includes(configForm.defaultModel.trim())) {
-    ElMessage.warning('平台默认模型必须在已启用的模型目录中')
+  const rows = configForm.models.map((item) => ({
+    name: (item.name || '').trim(),
+    label: (item.label || '').trim(),
+    alias: (item.alias || '').trim(),
+    enabled: item.enabled !== false,
+    vision: Boolean(item.vision),
+    tools: Boolean(item.tools),
+    temperature: numberOrNull(item.temperature),
+    maxTokens: numberOrNull(item.maxTokens),
+    reasoningEffort: item.reasoningEffort || null,
+    contextWindow: numberOrNull(item.contextWindow),
+  }))
+  const names = new Set()
+  for (const row of rows) {
+    if (!row.name || !row.label) {
+      ElMessage.warning('请填写模型名和显示名')
+      return
+    }
+    if (names.has(row.name)) {
+      ElMessage.warning(`模型名不能重复：${row.name}`)
+      return
+    }
+    names.add(row.name)
+    if (
+      row.contextWindow !== null &&
+      row.maxTokens !== null &&
+      row.maxTokens > row.contextWindow
+    ) {
+      ElMessage.warning(`${row.name} 的最大输出不能超过上下文窗口`)
+      return
+    }
+  }
+  const defaultModel = configForm.defaultModel.trim()
+  if (
+    defaultModel &&
+    !rows.some((row) => row.enabled && row.name === defaultModel)
+  ) {
+    ElMessage.warning('平台默认模型必须在平台已启用的模型目录中')
     return
   }
   const payload = {
-    defaultModel: configForm.defaultModel.trim(),
-    models: configForm.models.map((item) => ({
-      name: (item.name || '').trim(),
-      label: (item.label || '').trim(),
-      vision: Boolean(item.vision),
-      tools: Boolean(item.tools),
-      alias: (item.alias || '').trim(),
-      enabled: item.enabled !== false,
-      temperature: item.temperature ?? null,
-      maxTokens: item.maxTokens ?? null,
-      reasoningEffort: item.reasoningEffort || null,
-      contextWindow: item.contextWindow ?? null,
-    })),
+    defaultModel,
+    models: rows,
     registerEnabled: configForm.registerEnabled,
     platformBaseUrl: configForm.platformBaseUrl.trim(),
   }
@@ -183,12 +222,15 @@ onMounted(load)
         <div class="page-kicker">管理后台</div>
         <h1 class="page-title">平台配置</h1>
         <p class="page-description">
-          平台级配置：平台可用模型目录、平台默认模型、注册开关、平台模型接入（Base URL / API Key）；Key 仅加密保存并脱敏回显。个人密钥、个人服务的模型与参数由用户在「偏好设置」自行维护，不在此处配置。
+          平台级配置：平台模型目录与参数、平台默认模型、注册开关、平台模型接入（Base URL /
+          API Key）；Key 仅加密保存并脱敏回显。个人只可在「偏好设置」勾选平台已启用的模型，不能配置个人地址、密钥与参数。
         </p>
       </div>
       <div class="inline-actions">
         <el-button :icon="Refresh" @click="load">刷新</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
+        <el-button type="primary" :loading="saving" @click="save"
+          >保存配置</el-button
+        >
       </div>
     </div>
 
@@ -202,14 +244,23 @@ onMounted(load)
           <div class="panel-body">
             <div class="form-grid-2">
               <el-form-item label="平台默认模型">
-                <el-select v-model="configForm.defaultModel" class="full-width" filterable allow-create placeholder="选择或输入模型名">
+                <el-select
+                  v-model="configForm.defaultModel"
+                  class="full-width"
+                  filterable
+                  clearable
+                  placeholder="选择平台已启用的模型"
+                >
                   <el-option
-                    v-for="model in configForm.models.filter((item) => item.enabled !== false && item.name.trim())"
+                    v-for="model in enabledModels"
                     :key="model.name"
-                    :label="`${model.label || model.name}（${model.name}）`"
+                    :label="`${model.alias || model.label || model.name}（${model.name}）`"
                     :value="model.name.trim()"
                   />
                 </el-select>
+                <div class="field-note">
+                  平台默认模型只能从已启用的模型中选择。
+                </div>
               </el-form-item>
               <el-form-item label="注册开关">
                 <div class="field-stack">
@@ -223,94 +274,139 @@ onMounted(load)
               </el-form-item>
             </div>
 
-            <el-form-item label="平台可用模型目录">
-              <div class="full-width service-editor platform-model-editor">
+            <div class="platform-model-editor service-editor">
+              <section>
                 <div class="bar">
-                  <strong>平台模型目录 · {{ configForm.models.length }}</strong>
-                  <el-input
-                    v-model="modelQuery"
-                    :prefix-icon="Search"
-                    placeholder="搜索模型名、显示名或别名"
-                    clearable
-                  />
-                  <el-button :icon="Refresh" :loading="fetchLoading" @click="pullModels">拉取模型列表</el-button>
+                  <strong>平台可用模型目录</strong>
                   <el-button :icon="Plus" @click="addModel">添加模型</el-button>
+                  <el-button
+                    :icon="Refresh"
+                    :loading="fetching"
+                    @click="fetchModels"
+                    >拉取模型列表</el-button
+                  >
                 </div>
-                <div class="scroll">
-                  <el-empty
-                    v-if="!filteredModels.length"
-                    :image-size="64"
-                    description="暂无模型，点击上方按钮添加"
-                  />
-                  <article v-for="{ row, index } in filteredModels" :key="index">
+                <p class="field-note">
+                  在此维护模型显示别名、上下文窗口、最大输出、思考等级、温度与能力开关；停用的模型不会出现在用户可勾选列表和对话中。模型参数由平台统一维护，用户个人不能覆盖。
+                </p>
+                <div v-if="configForm.models.length" class="scroll">
+                  <article v-for="(item, index) in configForm.models" :key="item.key">
                     <div class="heading">
                       <button
                         type="button"
                         class="title"
-                        :aria-expanded="expandedModel === index"
-                        @click="expandedModel = expandedModel === index ? -1 : index"
+                        :aria-expanded="item.open"
+                        @click="item.open = !item.open"
                       >
-                        <el-icon><ArrowDown v-if="expandedModel === index" /><ArrowRight v-else /></el-icon>
-                        {{ row.alias || row.label || row.name || "新模型" }}
+                        <el-icon
+                          ><component
+                            :is="item.open ? ArrowDown : ArrowRight"
+                        /></el-icon>
+                        {{ item.label || item.name || '未命名模型' }}
+                        <small>{{ item.name || '填写模型名' }}</small>
                       </button>
-                      <el-tag v-if="row.name && configForm.defaultModel === row.name" type="success">默认</el-tag>
-                      <el-tag v-else-if="row.enabled === false" type="info">已停用</el-tag>
+                      <el-tag
+                        v-if="item.enabled && configForm.defaultModel.trim() === item.name.trim()"
+                        size="small"
+                        >默认</el-tag
+                      >
                       <el-switch
-                        :model-value="row.enabled !== false"
-                        :aria-label="'启用 ' + (row.label || row.name)"
-                        @update:model-value="(v) => (row.enabled = v)"
+                        v-model="item.enabled"
+                        :aria-label="'启用' + (item.label || item.name || '模型')"
+                        @change="ensureDefault"
                       />
                       <el-button
-                        text
-                        circle
+                        link
+                        type="danger"
                         :icon="Delete"
-                        :aria-label="'删除 ' + (row.label || row.name || '模型')"
                         @click="removeModel(index)"
-                      />
+                        >删除</el-button
+                      >
                     </div>
-                    <div v-if="expandedModel === index" class="details">
-                      <div class="credentials">
-                        <label>模型名 name<el-input v-model="row.name" maxlength="100" placeholder="例如 qwen-plus" /></label>
-                        <label>显示名 label<el-input v-model="row.label" maxlength="100" placeholder="例如 通义千问 Plus" /></label>
-                        <label>别名<el-input v-model="row.alias" maxlength="64" placeholder="例如 日常问答" /></label>
+                    <div v-if="item.open" class="details">
+                      <div class="numbers">
+                        <div class="field">
+                          <span>模型名 name</span>
+                          <el-input
+                            v-model="item.name"
+                            maxlength="100"
+                            placeholder="例如 qwen-plus"
+                          />
+                        </div>
+                        <div class="field">
+                          <span>显示名 label</span>
+                          <el-input
+                            v-model="item.label"
+                            maxlength="100"
+                            placeholder="例如 通义千问 Plus"
+                          />
+                        </div>
+                        <div class="field">
+                          <span>别名 alias</span>
+                          <el-input
+                            v-model="item.alias"
+                            maxlength="64"
+                            placeholder="可选，用于界面显示"
+                          />
+                        </div>
                       </div>
                       <div class="numbers">
-                        <div v-for="limit in limits" :key="limit.key" class="field">
-                          <span>{{ limit.label }}</span>
+                        <div class="field">
+                          <span>上下文窗口</span>
                           <el-input-number
-                            v-model="row[limit.key]"
+                            v-model="item.contextWindow"
                             :min="1"
-                            :max="limit.max"
-                            :precision="0"
-                            :controls="false"
+                            :max="2000000"
+                            :step="1024"
+                            controls-position="right"
                             placeholder="默认"
                           />
                           <div class="chips">
                             <button
-                              v-for="n in limit.values"
-                              :key="n"
+                              v-for="value in contextPresets"
+                              :key="value"
                               type="button"
-                              :class="{ on: row[limit.key] === n }"
-                              @click="row[limit.key] = n"
+                              :class="{ on: item.contextWindow === value }"
+                              @click="setPreset(item, 'contextWindow', value)"
                             >
-                              {{ n / 1024 }}K
+                              {{ value >= 1000 ? `${value / 1024}K` : value }}
+                            </button>
+                          </div>
+                        </div>
+                        <div class="field">
+                          <span>最大输出</span>
+                          <el-input-number
+                            v-model="item.maxTokens"
+                            :min="1"
+                            :max="32768"
+                            :step="256"
+                            controls-position="right"
+                            placeholder="默认"
+                          />
+                          <div class="chips">
+                            <button
+                              v-for="value in maxTokenPresets"
+                              :key="value"
+                              type="button"
+                              :class="{ on: item.maxTokens === value }"
+                              @click="setPreset(item, 'maxTokens', value)"
+                            >
+                              {{ value }}
                             </button>
                           </div>
                         </div>
                       </div>
                       <div class="field">
                         <span>思考等级</span>
-                        <div class="chips" role="radiogroup" aria-label="思考等级">
+                        <div class="chips">
                           <button
-                            v-for="level in [null, ...levels]"
-                            :key="level || 'auto'"
+                            v-for="level in reasoningLevels"
+                            :key="level.label"
                             type="button"
-                            role="radio"
-                            :aria-checked="levelValue(row) === level"
-                            :class="{ on: levelValue(row) === level }"
-                            @click="setLevel(row, level)"
+                            :class="{ on: item.reasoningEffort === level.value }"
+                            @click="setReasoning(item, level.value)"
                           >
-                            {{ level || "默认" }}
+                            {{ level.label }}
                           </button>
                         </div>
                       </div>
@@ -318,47 +414,43 @@ onMounted(load)
                         <span>温度</span>
                         <div class="slider-row">
                           <el-slider
-                            :model-value="row.temperature ?? 1"
+                            :model-value="item.temperature ?? 1"
                             :min="0"
                             :max="2"
                             :step="0.01"
                             :marks="{ 0: '0', 2: '2' }"
                             :show-tooltip="false"
-                            @update:model-value="(v) => (row.temperature = v)"
+                            class="temp-slider"
+                            @update:model-value="item.temperature = $event"
                           />
                           <el-input-number
-                            :model-value="row.temperature ?? 1"
+                            v-model="item.temperature"
                             class="temp-input"
                             :min="0"
                             :max="2"
                             :step="0.01"
                             :precision="2"
-                            :controls="false"
+                            controls-position="right"
                             placeholder="默认"
-                            @update:model-value="(v) => (row.temperature = v)"
                           />
-                          <el-button
-                            v-if="row.temperature != null"
-                            text
-                            size="small"
-                            @click="row.temperature = null"
+                          <el-button size="small" @click="item.temperature = null"
                             >默认</el-button
                           >
                         </div>
                       </div>
                       <div class="abilities">
-                        平台能力
-                        <el-switch v-model="row.vision" active-text="支持图片" inactive-text="图片关闭" />
-                        <el-switch v-model="row.tools" active-text="支持工具" inactive-text="工具关闭" />
+                        <el-switch v-model="item.vision" active-text="支持图片" />
+                        <el-switch v-model="item.tools" active-text="支持工具" />
                       </div>
                     </div>
                   </article>
                 </div>
-                <div class="field-note">
-                  管理员在此维护模型目录与模型参数；用户只能在「偏好设置」中勾选已启用模型，不能编辑参数。
-                </div>
-              </div>
-            </el-form-item>
+                <EmptyState
+                  v-else
+                  text="暂无模型，点击上方“添加模型”或“拉取模型列表”"
+                />
+              </section>
+            </div>
           </div>
         </section>
 
@@ -369,8 +461,14 @@ onMounted(load)
           <div class="panel-body">
             <div class="form-grid-2">
               <el-form-item label="平台模型 base_url">
-                <el-input v-model="configForm.platformBaseUrl" maxlength="500" placeholder="例如 https://api.example.com/v1" />
-                <div class="field-note">留空清空；必须以 http:// 或 https:// 开头。未配置个人服务时使用。</div>
+                <el-input
+                  v-model="configForm.platformBaseUrl"
+                  maxlength="500"
+                  placeholder="例如 https://api.example.com/v1"
+                />
+                <div class="field-note">
+                  留空清空；必须以 http:// 或 https:// 开头。所有对话统一使用平台接入配置。
+                </div>
               </el-form-item>
               <el-form-item label="平台 API Key">
                 <el-input
@@ -378,22 +476,32 @@ onMounted(load)
                   type="password"
                   show-password
                   maxlength="500"
-                  :placeholder="configMeta.apiKeyConfigured ? '已配置，留空不修改' : '尚未配置，输入新 Key'"
+                  :placeholder="
+                    configMeta.apiKeyConfigured
+                      ? '已配置，留空不修改'
+                      : '尚未配置，输入新 Key'
+                  "
                 />
                 <div class="field-note">
-                  <span v-if="configMeta.apiKeyConfigured">当前 Key：{{ configMeta.apiKeyMasked || '****' }}（已加密保存，未配置个人服务时使用）</span>
-                  <span v-else>尚未配置平台 API Key（未配置个人服务时使用）</span>
+                  <span v-if="configMeta.apiKeyConfigured"
+                    >当前 Key：{{ configMeta.apiKeyMasked || '****' }}（已加密保存）</span
+                  >
+                  <span v-else>尚未配置平台 API Key</span>
                 </div>
               </el-form-item>
             </div>
             <el-form-item>
-              <el-checkbox v-model="configForm.clearPlatformApiKey">清空已保存的平台 API Key</el-checkbox>
+              <el-checkbox v-model="configForm.clearPlatformApiKey"
+                >清空已保存的平台 API Key</el-checkbox
+              >
             </el-form-item>
           </div>
         </section>
 
         <div class="form-actions">
-          <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
+          <el-button type="primary" :loading="saving" @click="save"
+            >保存配置</el-button
+          >
           <el-button @click="load">放弃修改</el-button>
         </div>
       </el-form>

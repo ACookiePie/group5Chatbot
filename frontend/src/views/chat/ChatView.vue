@@ -163,7 +163,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -259,6 +259,11 @@ function handleSelectSession(session) {
 }
 
 function handleSessionUpdated(session) {
+  if (Number(session?.archived) === 1 && chat.session?.id === session.id) {
+    chat.resetSession()
+    if (route.params.sessionId) router.replace({ name: 'chat' })
+    return
+  }
   chat.syncSession(session)
 }
 
@@ -271,18 +276,7 @@ function handleSessionDeleted(id) {
 async function applyRouteSession() {
   const param = route.params.sessionId
   if (!param) {
-    if (chat.session?.id) {
-      await router.replace({ name: 'chat-session', params: { sessionId: chat.session.id } })
-      return
-    }
-    try {
-      const result = await chat.openLatestOrCreate()
-      if (!result.session) return
-      if (route.params.sessionId) return
-      await router.replace({ name: 'chat-session', params: { sessionId: result.session.id } })
-    } catch (error) {
-      chat.error = error?.message || '打开会话失败'
-    }
+    chat.resetSession()
     return
   }
   const numeric = Number(param)
@@ -327,9 +321,18 @@ async function loadModels() {
 }
 
 onMounted(async () => {
+  chat.resetSession()
   await loadModels()
   ready = true
+  if (route.params.sessionId) {
+    await router.replace({ name: 'chat' })
+    return
+  }
   await syncRouteSession()
+})
+
+onBeforeUnmount(() => {
+  chat.resetSession()
 })
 
 watch(

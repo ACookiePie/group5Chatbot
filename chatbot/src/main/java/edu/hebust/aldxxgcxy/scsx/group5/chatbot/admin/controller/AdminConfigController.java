@@ -39,6 +39,7 @@ public class AdminConfigController {
             @Valid @RequestBody UpdatePlatformConfigRequest request) {
         return R.ok(adminConfigService.update(request, operator.userId()));
     }
+
     @PostMapping("/models/fetch")
     public R<List<String>> fetchModels(@RequestBody Map<String, String> body) {
         return R.ok(adminConfigService.fetchModels(body.get("baseUrl"), body.get("apiKey")));

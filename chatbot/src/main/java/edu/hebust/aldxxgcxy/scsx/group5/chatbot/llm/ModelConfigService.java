@@ -6,6 +6,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.platform.PlatformConfigService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
 import java.util.List;
+import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,6 +36,20 @@ public class ModelConfigService {
     }
 
     public ModelConfig resolve(Long userId, String requestedModel) {
+        List<ModelInfo> available = chatModels(userId);
+        if (available.isEmpty()) {
+            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED, "当前没有可用模型，请前往偏好设置勾选平台已启用的模型");
+        }
+        String model = requestedModel == null ? "" : requestedModel.trim();
+        if (model.isEmpty()) {
+            model = Objects.toString(chatDefaultModel(userId, available), "");
+        }
+        if (model.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "当前模型不可用，请在偏好设置中重新选择模型");
+        }
+        final String target = model;
+        ModelInfo info = available.stream().filter(item -> target.equals(item.name())).findFirst()
+                .orElseThrow(() -> new BizException(ErrorCode.BAD_REQUEST, "当前模型不可用，请在偏好设置中重新选择模型"));
         String baseUrl = platformConfigService.get("platform_base_url");
         if (isBlank(baseUrl)) {
             baseUrl = envBaseUrl;
@@ -47,50 +62,10 @@ public class ModelConfigService {
         if (isBlank(apiKey)) {
             apiKey = envApiKey;
         }
-        List<ModelInfo> catalog = chatModels(userId);
-        ModelInfo chosen;
-        if (!isBlank(requestedModel)) {
-            chosen = findByName(catalog, requestedModel);
-            if (chosen == null) {
-                throw new BizException(ErrorCode.BAD_REQUEST, "当前模型不可用，请在偏好设置中重新选择模型");
-            }
-        } else {
-            chosen = findByName(catalog, chatDefaultModel(userId, catalog));
-            if (chosen == null && !catalog.isEmpty()) {
-                chosen = catalog.get(0);
-            }
-        }
-        if (chosen == null) {
-            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED, "当前没有可用模型，请前往偏好设置勾选平台已启用的模型");
-        }
         if (isBlank(baseUrl) || isBlank(apiKey)) {
             throw new BizException(ErrorCode.LLM_NOT_CONFIGURED);
         }
-        return new ModelConfig(baseUrl, apiKey, chosen.name(), chosen.toParams());
-    }
-
-    public List<ModelInfo> chatModels(Long userId) {
-        UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
-        if (provider != null && userId != null) {
-            List<ModelInfo> personal = provider.chatModels(userId);
-            if (personal != null) {
-                return personal;
-            }
-        }
-        return listModels();
-    }
-
-    public String chatDefaultModel(Long userId, List<ModelInfo> available) {
-        List<ModelInfo> models = available == null ? chatModels(userId) : available;
-        UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
-        boolean personal = provider != null && userId != null && provider.chatModels(userId) != null;
-        String preferred = personal
-                ? provider.chatDefaultModel(userId)
-                : defaultModel();
-        if (preferred != null && findByName(models, preferred) != null) {
-            return preferred;
-        }
-        return models.isEmpty() ? null : models.get(0).name();
+        return new ModelConfig(baseUrl, apiKey, target, info.toParams());
     }
 
     public String defaultModel() {
@@ -101,18 +76,6 @@ public class ModelConfigService {
         return isBlank(envDefaultModel) ? null : envDefaultModel;
     }
 
-    public ModelInfo findEnabled(String name) {
-        return findByName(listModels(), name);
-    }
-
-    private static ModelInfo findByName(List<ModelInfo> models, String name) {
-        if (name == null || name.isBlank()) {
-            return null;
-        }
-        return models.stream().filter(m -> name.equals(m.name())).findFirst().orElse(null);
-    }
-
-    /** 平台目录中已启用的模型。 */
     public List<ModelInfo> listModels() {
         String json = platformConfigService.get("models");
         if (isBlank(json)) {
@@ -132,6 +95,39 @@ public class ModelConfigService {
             log.error("platform_config.models 解析失败: {}", e.getMessage());
             throw new BizException(ErrorCode.STATE_ERROR, "平台模型目录配置格式错误，请联系管理员检查平台配置");
         }
+    }
+
+    public List<ModelInfo> chatModels(Long userId) {
+        List<ModelInfo> enabled = listModels();
+        UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
+        if (provider == null || userId == null) {
+            return enabled;
+        }
+        List<ModelInfo> chosen = provider.chatModels(userId);
+        if (chosen == null) {
+            return enabled;
+        }
+        java.util.Set<String> names = chosen.stream()
+                .filter(item -> item != null && item.name() != null)
+                .map(ModelInfo::name)
+                .collect(java.util.stream.Collectors.toSet());
+        return enabled.stream().filter(item -> names.contains(item.name())).toList();
+    }
+
+    public String chatDefaultModel(Long userId, List<ModelInfo> available) {
+        List<ModelInfo> models = available == null ? List.of() : available;
+        UserModelConfigProvider provider = userConfigProvider.getIfAvailable();
+        if (provider != null && userId != null) {
+            String chosen = provider.chatDefaultModel(userId);
+            if (!isBlank(chosen) && models.stream().anyMatch(item -> chosen.equals(item.name()))) {
+                return chosen;
+            }
+        }
+        String platformDefault = defaultModel();
+        if (!isBlank(platformDefault) && models.stream().anyMatch(item -> platformDefault.equals(item.name()))) {
+            return platformDefault;
+        }
+        return models.isEmpty() ? null : models.get(0).name();
     }
 
     private boolean isBlank(String value) {

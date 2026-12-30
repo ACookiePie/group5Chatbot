@@ -49,26 +49,55 @@ test('mock login, token restore and settings round-trip', async () => {
   })
   assert.equal(theme.data.theme, 'dark')
 
+  const catalog = await call('get', '/models/catalog', { headers })
+  assert.equal(catalog.code, 0)
+  assert.ok(catalog.data.models.length >= 2)
+
   const saved = await call('put', '/settings', {
     headers,
     data: JSON.stringify({
       theme: 'dark',
-      active: 'svc-1',
+      active: 'default',
       services: [
         {
-          id: 'svc-1',
-          name: '示例服务',
-          baseUrl: 'https://api.example.com',
+          id: 'default',
+          name: '我的模型选择',
           enabled: true,
-          key: 'secret-key-1234',
           model: 'qwen-plus',
           models: ['qwen-plus'],
-          options: { 'qwen-plus': { alias: '', params: {} } },
         },
       ],
     }),
   })
   assert.equal(saved.code, 0)
-  assert.equal(saved.data.services[0].key, '')
-  assert.match(saved.data.services[0].mask, /1234$/)
+  assert.equal(saved.data.services[0].model, 'qwen-plus')
+  assert.deepEqual(saved.data.services[0].models, ['qwen-plus'])
+  assert.equal(saved.data.services[0].baseUrl, undefined)
+
+  const models = await call('get', '/models', { headers })
+  assert.equal(models.code, 0)
+  assert.equal(models.data.defaultModel, 'qwen-plus')
+  assert.deepEqual(
+    models.data.models.map((item) => item.name),
+    ['qwen-plus'],
+  )
+
+  const rejected = await call('put', '/settings', {
+    headers,
+    data: JSON.stringify({
+      theme: 'dark',
+      active: 'default',
+      services: [
+        {
+          id: 'default',
+          name: '我的模型选择',
+          enabled: true,
+          model: 'qwen-plus',
+          models: ['qwen-plus'],
+          params: { temperature: 0.7 },
+        },
+      ],
+    }),
+  })
+  assert.equal(rejected.code, 40001)
 })

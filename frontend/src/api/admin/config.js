@@ -8,6 +8,6 @@ export function updatePlatformConfig(payload) {
   return put('/admin/config', payload)
 }
 
-export function fetchPlatformModels(payload) {
-  return post('/admin/config/models/fetch', payload)
+export function fetchPlatformModels(baseUrl, apiKey) {
+  return post('/admin/config/models/fetch', { baseUrl, apiKey })
 }

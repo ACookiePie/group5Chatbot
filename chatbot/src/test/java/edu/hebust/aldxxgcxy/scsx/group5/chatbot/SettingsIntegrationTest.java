@@ -60,18 +60,19 @@ class SettingsIntegrationTest {
     }
 
     @Autowired private edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.UserModelConfigProvider provider;
+    @Autowired private edu.hebust.aldxxgcxy.scsx.group5.chatbot.llm.ModelConfigService modelConfigService;
 
     @Test void modelBinding() throws Exception {
         String auth="Bearer "+login("admin","admin123");
         long uid=db.queryForObject("select id from sys_user where username='admin'",Long.class);
         db.update("insert into platform_config(config_key,config_value) values('models',?) on duplicate key update config_value=values(config_value)",
             """
-            [{"name":"sample","label":"test","vision":false,"tools":false,"enabled":true,"temperature":0.7,"maxTokens":4096,"contextWindow":8192,"reasoningEffort":"low"},{"name":"other","label":"other","vision":false,"tools":false,"enabled":true}]
+            [{"name":"sample","label":"test","vision":false,"tools":false},{"name":"other","label":"other","vision":false,"tools":false}]
             """);
         String payload="""
             {"theme":"system","active":"b","services":[
-            {"id":"a","name":"first","baseUrl":"https://1.1.1.1","enabled":true,"model":"sample","key":"sample-secret-1111"},
-            {"id":"b","name":"second","baseUrl":"https://8.8.8.8","enabled":true,"model":"sample","key":"sample-secret-2222","models":["sample","other"]}]}
+            {"id":"a","name":"first","enabled":true,"model":"sample","models":["sample"]},
+            {"id":"b","name":"second","enabled":true,"model":"sample","models":["sample","other"]}]}
             """;
         var response=mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(jsonPath("$.code").value(0))
@@ -81,26 +82,16 @@ class SettingsIntegrationTest {
             .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"other\"","\"unlisted\"")))
             .andExpect(jsonPath("$.code").value(40001));
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
-            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("sample-secret-2222","")))
-            .andExpect(jsonPath("$.code").value(0));
-        for(String host : java.util.List.of("127.0.0.1","100.64.0.1","198.18.1.1","192.31.196.1","192.52.193.1","192.175.48.1","0.1.1.1","[::1]")) {
-            mockMvc.perform(put("/api/settings").header("Authorization",auth)
-                .contentType(MediaType.APPLICATION_JSON).content(payload.replace("1.1.1.1",host)))
-                .andExpect(jsonPath("$.code").value(40001));
-        }
-        assertThat(provider.chatDefaultModel(uid)).isEqualTo("sample");
-        assertThat(provider.chatModels(uid)).extracting(m -> m.name()).containsExactlyInAnyOrder("sample", "other");
-
-
-
-
-        mockMvc.perform(put("/api/settings").header("Authorization",auth)
-            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"sample\"","\"custom\"")))
+            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"models\":[\"sample\",\"other\"]",
+                "\"models\":[\"sample\",\"other\"],\"params\":{\"temperature\":0.7}")))
             .andExpect(jsonPath("$.code").value(40001));
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload.replace("\"models\":[\"sample\",\"other\"]",
-                "\"models\":[\"sample\",\"other\"],\"options\":{\"sample\":{\"alias\":\"A\",\"params\":{\"temperature\":0.2}}}")) )
+                "\"models\":[\"sample\",\"other\"],\"options\":{\"sample\":{\"alias\":\"A\"}}")))
             .andExpect(jsonPath("$.code").value(40001));
+        assertThat(provider.chatDefaultModel(uid)).isEqualTo("sample");
+        assertThat(provider.chatModels(uid)).extracting(m -> m.name()).containsExactly("sample","other");
+        assertThatThrownBy(() -> modelConfigService.resolve(uid,"custom")).isInstanceOf(BizException.class);
     }
 
     @Test void usageBreakdown() throws Exception {
@@ -174,15 +165,15 @@ class SettingsIntegrationTest {
         db.update("insert into user_setting(user_id,ai_services) values(?,?) on duplicate key update ai_services=values(ai_services)",uid,old);
         String body="""
             {"theme":"system","active":"b","services":[
-              {"id":"a","name":"old","enabled":false,"baseUrl":"https://old.invalid","model":"","models":[]},
-              {"id":"b","name":"new","enabled":true,"baseUrl":"https://1.1.1.1","key":"only-test-secret","model":"live","models":["live"]}]}
+              {"id":"a","name":"old","enabled":false,"model":"","models":[]},
+              {"id":"b","name":"new","enabled":true,"model":"live","models":["live"]}]}
             """;
         mockMvc.perform(put("/api/settings").header("Authorization",auth).contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(jsonPath("$.data.active").value("b"))
             .andExpect(jsonPath("$.data.services[0].enabled").value(false))
-            .andExpect(jsonPath("$.data.services[0].models[0]").value("gone"))
-            .andExpect(jsonPath("$.data.services[0].key").value(""));
+            .andExpect(jsonPath("$.data.services[0].models.length()").value(0));
         assertThat(provider.chatDefaultModel(uid)).isEqualTo("live");
+        assertThat(provider.chatModels(uid)).extracting(m -> m.name()).containsExactly("live");
     }
 
     @Autowired private edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.platform.PlatformConfigService platform;
@@ -197,22 +188,28 @@ class SettingsIntegrationTest {
         mockMvc.perform(put("/api/settings/theme").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content("{\"theme\":\"dark\"}"))
             .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.theme").value("dark"));
-        String payload= """
-            {"theme":"dark","active":"s1","services":[{"id":"s1","name":"stale","baseUrl":"https://192.0.2.1","enabled":true,"key":"new-secret-1234","model":"removed","models":["removed"],"options":{"removed":{"alias":"","params":{}}}}]}
-            """.trim();
-        mockMvc.perform(put("/api/settings").header("Authorization",auth)
-            .contentType(MediaType.APPLICATION_JSON).content(payload))
-            .andExpect(jsonPath("$.code").value(40001));
         platform.set("models", """
             [{"name":"removed","label":"removed","vision":false,"tools":false}]
             """.trim(),uid);
+        String rejected= """
+            {"theme":"dark","active":"s1","services":[{"id":"s1","name":"stale","enabled":true,"model":"removed","models":["removed"],"params":{"temperature":0.7},"options":{"removed":{"alias":"","params":{}}}}]}
+            """.trim();
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
-            .contentType(MediaType.APPLICATION_JSON).content(payload.replace("192.0.2.1","192.0.2.2")))
+            .contentType(MediaType.APPLICATION_JSON).content(rejected))
             .andExpect(jsonPath("$.code").value(40001));
+        String payload= """
+            {"theme":"dark","active":"s1","services":[{"id":"s1","name":"stale","enabled":true,"model":"removed","models":["removed"]}]}
+            """.trim();
         mockMvc.perform(put("/api/settings").header("Authorization",auth)
             .contentType(MediaType.APPLICATION_JSON).content(payload))
             .andExpect(jsonPath("$.code").value(0));
+        assertThat(provider.chatModels(uid)).extracting(m -> m.name()).containsExactly("removed");
         assertThat(provider.chatDefaultModel(uid)).isEqualTo("removed");
+        platform.set("models", """
+            [{"name":"removed","label":"removed","vision":false,"tools":false,"enabled":false}]
+            """.trim(),uid);
+        assertThat(modelConfigService.chatModels(uid)).isEmpty();
+        assertThatThrownBy(() -> modelConfigService.resolve(uid,"removed")).isInstanceOf(BizException.class);
 
         String big="药".repeat(21800);
         String name="big-"+java.util.UUID.randomUUID();
@@ -226,17 +223,21 @@ class SettingsIntegrationTest {
         assertThat(masked.length()).isLessThanOrEqualTo(4000);
     }
 
-     @Test void apiKeyLengthUsesUtf8BytesAndContentFieldsAreTrimmed() throws Exception {
-         String auth = "Bearer " + login("admin", "admin123");
-         String service = """
-             {"theme":"system","active":"s1","services":[{"id":"s1","name":"trim-test","baseUrl":"https://1.1.1.1","enabled":true,"key":"%s","model":"qwen-plus","models":["qwen-plus"]}]}
-             """;
-         mockMvc.perform(put("/api/settings").header("Authorization", auth)
-                 .contentType(MediaType.APPLICATION_JSON).content(service.formatted("药".repeat(107))))
-             .andExpect(jsonPath("$.code").value(40001));
-         mockMvc.perform(put("/api/settings").header("Authorization", auth)
-                 .contentType(MediaType.APPLICATION_JSON).content(service.formatted("药".repeat(106))))
-             .andExpect(jsonPath("$.code").value(0));
+    @Test void personalModelSelectionAndContentFieldsAreTrimmed() throws Exception {
+        String auth = "Bearer " + login("admin", "admin123");
+        long uid = db.queryForObject("select id from sys_user where username='admin'", Long.class);
+        platform.set("models", """
+            [{"name":"qwen-plus","label":"qwen-plus","vision":false,"tools":false}]
+            """.trim(), uid);
+        String service = """
+            {"theme":"system","active":"s1","services":[{"id":"s1","name":"trim-test","enabled":true,"model":"qwen-plus","models":["qwen-plus"]}]}
+            """;
+        mockMvc.perform(put("/api/settings").header("Authorization", auth)
+                .contentType(MediaType.APPLICATION_JSON).content(service))
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data.services[0].model").value("qwen-plus"));
+        assertThat(provider.chatDefaultModel(uid)).isEqualTo("qwen-plus");
+        assertThat(provider.chatModels(uid)).extracting(m -> m.name()).containsExactly("qwen-plus");
 
          String herbName = "trim测试" + java.util.UUID.randomUUID();
          mockMvc.perform(post("/api/admin/knowledge").header("Authorization", auth)

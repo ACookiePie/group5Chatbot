@@ -78,7 +78,36 @@ const mockAccounts = new Map([
 ])
 let nextUserId = 3
 
+const mockPlatformModels = [
+  {
+    name: 'qwen-plus',
+    label: '通义千问 Plus',
+    alias: '',
+    enabled: true,
+    vision: false,
+    tools: true,
+    temperature: null,
+    maxTokens: null,
+    reasoningEffort: null,
+    contextWindow: null,
+  },
+  {
+    name: 'qwen-vl-plus',
+    label: '通义千问 VL',
+    alias: '',
+    enabled: true,
+    vision: true,
+    tools: false,
+    temperature: null,
+    maxTokens: null,
+    reasoningEffort: null,
+    contextWindow: null,
+  },
+]
 const mockSettings = { theme: 'system', active: '', services: [] }
+function enabledMockModels() {
+  return mockPlatformModels.filter((item) => item.enabled !== false)
+}
 
 const mockAnnouncements = [
   {
@@ -147,7 +176,7 @@ function settingsView() {
     active: mockSettings.active,
     services: mockSettings.services.map((service) => ({
       ...service,
-      options: JSON.parse(JSON.stringify(service.options || {})),
+      models: [...service.models],
     })),
   }
 }
@@ -165,13 +194,21 @@ function requireMockAdmin(config) {
 
 const routes = {
   'GET /api/health': () => 'up',
-  'GET /api/models': () => ({
-    defaultModel: 'qwen-plus',
-    models: [
-      { name: 'qwen-plus', label: '通义千问 Plus', vision: false, tools: true },
-      { name: 'qwen-vl-plus', label: '通义千问 VL', vision: true, tools: false },
-    ],
-  }),
+  'GET /api/models': () => {
+    const enabled = enabledMockModels()
+    const active = mockSettings.services.find(
+      (service) => service.enabled && service.id === mockSettings.active,
+    )
+    const models = active
+      ? enabled.filter((item) => active.models.includes(item.name))
+      : enabled
+    const preferred = active?.model || 'qwen-plus'
+    const defaultModel = models.some((item) => item.name === preferred)
+      ? preferred
+      : models[0]?.name || ''
+    return { defaultModel, models }
+  },
+  'GET /api/models/catalog': () => ({ models: enabledMockModels() }),
   // 认证 / 账户 / 设置（1、4 号）
   'POST /api/auth/login': (config) => {
     const { username = '', password = '' } = safeBody(config)
@@ -239,20 +276,76 @@ const routes = {
     const { error } = requireMockAccount(config)
     if (error) return error
     const body = safeBody(config)
-    if (['system', 'light', 'dark'].includes(body.theme)) mockSettings.theme = body.theme
-    if (typeof body.active === 'string') mockSettings.active = body.active
-    if (Array.isArray(body.services)) {
-      const previous = mockSettings.services
-      mockSettings.services = body.services.map((service) => {
-        const { key, ...rest } = service
-        const old = previous.find((item) => item.id === service.id)
-        return {
-          ...rest,
-          key: '',
-          mask: key ? `sk-****${String(key).slice(-4)}` : (old?.mask || ''),
+    if (!['system', 'light', 'dark'].includes(body.theme)) {
+      return mockFail(40001, '主题无效')
+    }
+    if (
+      !Array.isArray(body.services) ||
+      body.services.length > 30 ||
+      typeof body.active !== 'string'
+    ) {
+      return mockFail(40001, '服务配置无效')
+    }
+    const available = new Set(enabledMockModels().map((item) => item.name))
+    const ids = new Set()
+    const saved = []
+    for (const service of body.services) {
+      if (
+        !service ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(service.id || '') ||
+        ids.has(service.id) ||
+        !String(service.name || '').trim() ||
+        String(service.name).trim().length > 80
+      ) {
+        return mockFail(40001, '服务名称或编号无效')
+      }
+      ids.add(service.id)
+      if (
+        service.params != null ||
+        (service.options && Object.keys(service.options).length)
+      ) {
+        return mockFail(40001, '模型参数由平台统一维护，个人无需配置参数')
+      }
+      const models = Array.isArray(service.models)
+        ? [...new Set(service.models.filter((name) => typeof name === 'string' && name))]
+        : service.model
+          ? [service.model]
+          : []
+      if (models.some((name) => !available.has(name))) {
+        return mockFail(40001, '请选择平台已启用的模型')
+      }
+      let model = String(service.model || '')
+      if (!models.length) {
+        if (service.enabled !== false) {
+          return mockFail(40001, '已启用的方案至少勾选一个模型')
         }
+        model = ''
+      } else if (!model) {
+        model = models[0]
+      }
+      if (!models.includes(model)) {
+        return mockFail(40001, '默认模型必须是已勾选的模型')
+      }
+      saved.push({
+        id: service.id,
+        name: String(service.name).trim(),
+        enabled: service.enabled !== false,
+        model,
+        models,
       })
     }
+    if (
+      body.active &&
+      !saved.some(
+        (service) =>
+          service.enabled && service.id === body.active && service.models.length,
+      )
+    ) {
+      return mockFail(40001, '默认方案已停用或不存在')
+    }
+    mockSettings.theme = body.theme
+    mockSettings.active = body.active
+    mockSettings.services = saved
     return settingsView()
   },
   'PUT /api/settings/theme': (config) => {

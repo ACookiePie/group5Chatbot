@@ -37,9 +37,9 @@ public class AdminConfigService {
     private static final String KEY_BASE_URL = "platform_base_url";
     private static final String KEY_API_KEY_ENC = "platform_api_key_enc";
     private static final String KEY_API_KEY_MASK = "platform_api_key_mask";
+
     private static final List<String> REASONING_LEVELS =
             List.of("off", "minimal", "low", "medium", "high", "xhigh", "max");
-
     private static final TypeReference<List<ModelOption>> MODEL_LIST = new TypeReference<>() {
     };
 
