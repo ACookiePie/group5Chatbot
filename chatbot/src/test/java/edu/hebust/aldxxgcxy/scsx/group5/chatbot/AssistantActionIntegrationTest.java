@@ -2,10 +2,12 @@ package edu.hebust.aldxxgcxy.scsx.group5.chatbot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingActionService;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.ToolRegistry;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.AppointmentResponse;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.service.AppointmentService;
@@ -51,6 +53,8 @@ class AssistantActionIntegrationTest {
     private AppointmentService appointmentService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private PendingActionService pendingActionService;
 
     private record TestUser(long id, String token) {
     }
@@ -83,6 +87,12 @@ class AssistantActionIntegrationTest {
         assertEquals("PENDING", appointment.getStatus());
         assertEquals("接口确认测试", appointment.getProject());
         assertEquals(member.getName(), appointment.getMemberName());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM audit_log WHERE module = 'ASSISTANT' AND action = 'EXECUTE' "
+                        + "AND method = 'execute'", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM audit_log WHERE module = 'ASSISTANT' AND action = 'EXECUTE' "
+                        + "AND method = 'confirm'", Integer.class));
 
         mockMvc.perform(post("/api/assistant/actions/" + actionId + "/confirm")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token()))
@@ -114,6 +124,50 @@ class AssistantActionIntegrationTest {
                 .andExpect(jsonPath("$.code").value(ErrorCode.ACTION_NOT_FOUND.getCode()));
         assertEquals("EXPIRED", jdbcTemplate.queryForObject(
                 "SELECT status FROM pending_action WHERE id = ?", String.class, expiredId));
+
+        long expiredConfirmId = propose(owner, member, future, "过期确认测试", 9104L);
+        jdbcTemplate.update("UPDATE pending_action SET expire_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?",
+                expiredConfirmId);
+        mockMvc.perform(post("/api/assistant/actions/" + expiredConfirmId + "/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(ErrorCode.ACTION_NOT_FOUND.getCode()));
+        assertEquals("EXPIRED", jdbcTemplate.queryForObject(
+                "SELECT status FROM pending_action WHERE id = ?", String.class, expiredConfirmId));
+
+        long staleConfirmedId = propose(owner, member, future, "遗留确认测试", 9105L);
+        jdbcTemplate.update("UPDATE pending_action SET status = 'CONFIRMED', "
+                + "update_time = DATE_SUB(NOW(), INTERVAL 15 MINUTE) WHERE id = ?", staleConfirmedId);
+        pendingActionService.expireOverdue();
+        Map<String, Object> staleRow = jdbcTemplate.queryForMap(
+                "SELECT status, result_json FROM pending_action WHERE id = ?", staleConfirmedId);
+        assertEquals("FAILED", staleRow.get("status"));
+        assertTrue(String.valueOf(staleRow.get("result_json"))
+                .contains(PendingActionService.MSG_CONFIRMED_TIMEOUT));
+    }
+
+    @Test
+    void proposeLazilyExpiresStaleProposalAndConfirmRejectsIt() throws Exception {
+        TestUser owner = register("asst_stale");
+        MemberEntity member = createMember();
+        String future = TimeSupport.formatDateTime(LocalDateTime.now().plusDays(2).withNano(0));
+        long actionId = propose(owner, member, future, "过期提案复用测试", 9201L);
+        jdbcTemplate.update("UPDATE pending_action SET expire_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?",
+                actionId);
+
+        Map<String, Object> context = Map.of(ToolRegistry.CTX_USER_ID, owner.id(),
+                ToolRegistry.CTX_SESSION_ID, 1L, ToolRegistry.CTX_MESSAGE_ID, 9201L);
+        String json = appointmentQueryTool.proposeCreateAppointment(member.getId(), null, "过期提案复用测试",
+                future, "测试备注", new ToolContext(context));
+        Map<String, Object> result = parseMap(json);
+        assertEquals(actionId, ((Number) result.get("actionId")).longValue());
+        assertEquals("EXPIRED", result.get("status"));
+        assertEquals("EXPIRED", jdbcTemplate.queryForObject(
+                "SELECT status FROM pending_action WHERE id = ?", String.class, actionId));
+        mockMvc.perform(post("/api/assistant/actions/" + actionId + "/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(ErrorCode.ACTION_NOT_FOUND.getCode()));
     }
 
     private long propose(TestUser user, MemberEntity member, String future, String project, long messageId) {

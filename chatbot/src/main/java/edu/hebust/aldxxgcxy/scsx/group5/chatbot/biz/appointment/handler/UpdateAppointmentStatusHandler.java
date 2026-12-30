@@ -5,6 +5,7 @@ import edu.hebust.aldxxgcxy.scsx.group5.chatbot.assistant.PendingAction;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.AppointmentResponse;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.dto.payload.UpdateAppointmentStatusPayload;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.biz.appointment.service.AppointmentService;
+import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.aspect.AuditLog;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.BizException;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.error.ErrorCode;
 import edu.hebust.aldxxgcxy.scsx.group5.chatbot.common.web.JsonUtil;
@@ -24,6 +25,7 @@ public class UpdateAppointmentStatusHandler implements ActionHandler {
     }
 
     @Override
+    @AuditLog(module = "ASSISTANT", action = "EXECUTE")
     public String execute(PendingAction action) {
         UpdateAppointmentStatusPayload payload =
                 JsonUtil.parse(action.getPayloadJson(), UpdateAppointmentStatusPayload.class);
