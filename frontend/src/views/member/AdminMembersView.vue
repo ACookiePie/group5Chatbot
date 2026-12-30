@@ -27,8 +27,10 @@ const query = reactive({
 const dialogVisible = ref(false)
 const dialogMode = ref('create')
 const editingId = ref(null)
+const editLoadingId = ref(null)
 const saving = ref(false)
 const formRef = ref()
+let editRequestSeq = 0
 
 const emptyForm = () => ({
   name: '',
@@ -113,6 +115,8 @@ function handleSizeChange(size) {
 }
 
 function openCreate() {
+  editRequestSeq += 1
+  editLoadingId.value = null
   dialogMode.value = 'create'
   editingId.value = null
   assignForm(emptyForm())
@@ -121,15 +125,21 @@ function openCreate() {
 }
 
 async function openEdit(row) {
-  dialogMode.value = 'edit'
-  editingId.value = row.id
+  const seq = ++editRequestSeq
+  const targetId = row.id
+  editLoadingId.value = targetId
   try {
-    const detail = await getMember(row.id)
+    const detail = await getMember(targetId)
+    if (seq !== editRequestSeq || (detail?.id != null && detail.id !== targetId)) return
+    dialogMode.value = 'edit'
+    editingId.value = targetId
     assignForm(detail)
     dialogVisible.value = true
     formRef.value?.clearValidate()
   } catch {
     // 公共请求层已统一展示错误信息。
+  } finally {
+    if (seq === editRequestSeq) editLoadingId.value = null
   }
 }
 
@@ -289,7 +299,14 @@ onMounted(fetchMembers)
 
         <el-table-column label="操作" width="126" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" :icon="EditPen" @click="openEdit(row)">编辑</el-button>
+            <el-button
+              link
+              type="primary"
+              :icon="EditPen"
+              :loading="editLoadingId === row.id"
+              :disabled="editLoadingId != null && editLoadingId !== row.id"
+              @click="openEdit(row)"
+            >编辑</el-button>
             <el-button link type="danger" :icon="Delete" @click="removeMember(row)">删除</el-button>
           </template>
         </el-table-column>

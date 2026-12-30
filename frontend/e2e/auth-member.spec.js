@@ -86,6 +86,9 @@ test('普通用户注册后进入账户设置，不能访问管理员会员页�
   await expect(page.getByRole('heading', { name: '账户设置', level: 1 })).toBeVisible()
 
   await page.goto('/members')
+  await expect(page).toHaveURL(/\/403$/)
+  await expect(page.getByRole('heading', { name: '无权限访问该页面' })).toBeVisible()
+  await page.goto('/account')
   await expect(page).toHaveURL(/\/account$/)
 
   await page.getByPlaceholder('2-30 个字符').fill('改名会员')
@@ -102,7 +105,7 @@ test('移动端管理员页面导航可用且无横向溢出', async ({ page }) 
   await page.setViewportSize({ width: 390, height: 844 })
   await login(page, 'admin', 'admin123')
   await expect(page).toHaveURL(/\/members$/)
-  await expect(page.locator('.mobile-header')).toBeVisible()
+  await expect(page.locator('.app-mobile-header')).toBeVisible()
   await expect(page.locator('.member-table tbody tr').filter({ hasText: '张伟' })).toHaveCount(1)
   const membersDimensions = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,

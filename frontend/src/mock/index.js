@@ -70,6 +70,99 @@ function safeBody(config) {
   }
 }
 
+// Mock 覆盖范围：认证/账户/设置、公告与知识库（只读）、会话、预约、服务单、会员选项及 3 号写接口。
+// 未覆盖管理后台用户/统计/配置/审计/限流、库存、个人用量等接口，请求仍会落到真实后端。
+const mockAccounts = new Map([
+  ['admin', { id: 1, username: 'admin', password: 'admin123', nickname: '系统管理员', avatar: '', phone: '', role: 'admin', status: 1, lastLoginTime: null, createTime: '2026-12-01 09:00:00' }],
+  ['user', { id: 2, username: 'user', password: 'user1234', nickname: '普通店员', avatar: '', phone: '', role: 'user', status: 1, lastLoginTime: null, createTime: '2026-12-01 09:00:00' }],
+])
+let nextUserId = 3
+
+const mockSettings = { theme: 'system', active: '', services: [] }
+
+const mockAnnouncements = [
+  {
+    id: 1,
+    title: '冬至养生小贴士',
+    content: '冬季注意保暖，饮食温补，具体调理请咨询门店药师。',
+    pinned: true,
+    status: true,
+    startTime: '2026-12-01T09:00:00',
+    endTime: '2026-12-31T18:00:00',
+  },
+]
+
+const mockKnowledge = [
+  {
+    id: 1,
+    name: '黄芪',
+    alias: '绵芪',
+    category: '补虚药',
+    nature: '甘，微温',
+    meridian: '肺、脾经',
+    effects: '补气升阳，固表止汗',
+    notes: '',
+    contraindication: '',
+    source: '《中国药典》2020年版',
+    tags: '补气|固表',
+    status: true,
+  },
+]
+
+function mockFail(code, message) {
+  return { __mockError: { code, message } }
+}
+
+function headerValue(headers, name) {
+  if (!headers) return ''
+  if (typeof headers.get === 'function') return headers.get(name) || ''
+  return headers[name] || headers[name.toLowerCase()] || ''
+}
+
+function currentMockAccount(config) {
+  const auth = headerValue(config.headers, 'Authorization')
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
+  if (!token.startsWith('mock-token.')) return null
+  const account = mockAccounts.get(token.slice('mock-token.'.length))
+  return account && account.status === 1 ? account : null
+}
+
+function publicUser(account) {
+  const { password, ...user } = account
+  return { ...user }
+}
+
+function sessionFor(account) {
+  return {
+    token: `mock-token.${account.username}`,
+    tokenType: 'Bearer',
+    expiresAt: '2027-12-29 10:00:00',
+    user: publicUser(account),
+  }
+}
+
+function settingsView() {
+  return {
+    theme: mockSettings.theme,
+    active: mockSettings.active,
+    services: mockSettings.services.map((service) => ({
+      ...service,
+      options: JSON.parse(JSON.stringify(service.options || {})),
+    })),
+  }
+}
+
+function requireMockAccount(config) {
+  const account = currentMockAccount(config)
+  return account ? { account } : { error: mockFail(40100, '未登录或登录已过期') }
+}
+
+function requireMockAdmin(config) {
+  const { account, error } = requireMockAccount(config)
+  if (error) return { error }
+  return account.role === 'admin' ? { account } : { error: mockFail(40300, '无权限') }
+}
+
 const routes = {
   'GET /api/health': () => 'up',
   'GET /api/models': () => ({
@@ -79,21 +172,109 @@ const routes = {
       { name: 'qwen-vl-plus', label: '通义千问 VL', vision: true, tools: false },
     ],
   }),
-  'GET /api/announcements': () => ({
-    list: [
-      {
-        id: 1,
-        title: '冬至养生小贴士',
-        content: '冬季注意保暖，饮食温补，具体调理请咨询门店药师。',
-        pinned: 1,
-        startTime: '2026-12-01 09:00:00',
-        endTime: '2026-12-31 18:00:00',
-      },
-    ],
-    total: 1,
-    page: 1,
-    size: 20,
-  }),
+  // 认证 / 账户 / 设置（1、4 号）
+  'POST /api/auth/login': (config) => {
+    const { username = '', password = '' } = safeBody(config)
+    const account = mockAccounts.get(String(username).trim())
+    if (!account || account.password !== password) return mockFail(40100, '用户名或密码错误')
+    if (account.status !== 1) return mockFail(40102, '账号已禁用')
+    account.lastLoginTime = '2026-12-29 10:00:00'
+    return sessionFor(account)
+  },
+  'POST /api/auth/register': (config) => {
+    const body = safeBody(config)
+    const username = String(body.username ?? '').trim()
+    const password = String(body.password ?? '')
+    if (!/^[A-Za-z0-9_]{4,32}$/.test(username)) return mockFail(40001, '用户名需为 4-32 位字母、数字或下划线')
+    if (!/^(?=.*[A-Za-z])(?=.*\d).{8,64}$/.test(password)) return mockFail(40001, '密码需为 8-64 位且包含字母和数字')
+    if (mockAccounts.has(username)) return mockFail(40900, '用户名已存在')
+    const account = {
+      id: nextUserId++,
+      username,
+      password,
+      nickname: String(body.nickname ?? '').trim() || username,
+      avatar: '',
+      phone: String(body.phone ?? '').trim(),
+      role: 'user',
+      status: 1,
+      lastLoginTime: '2026-12-29 10:00:00',
+      createTime: '2026-12-29 10:00:00',
+    }
+    mockAccounts.set(username, account)
+    return sessionFor(account)
+  },
+  'POST /api/auth/logout': (config) => {
+    const { error } = requireMockAccount(config)
+    return error || null
+  },
+  'GET /api/user/me': (config) => {
+    const { account, error } = requireMockAccount(config)
+    return error || publicUser(account)
+  },
+  'PUT /api/user/profile': (config) => {
+    const { account, error } = requireMockAccount(config)
+    if (error) return error
+    const body = safeBody(config)
+    const nickname = String(body.nickname ?? '').trim()
+    if (nickname.length < 2 || nickname.length > 30) return mockFail(40001, '昵称长度为 2-30 个字符')
+    account.nickname = nickname
+    account.avatar = String(body.avatar ?? '').trim()
+    account.phone = String(body.phone ?? '').trim()
+    return publicUser(account)
+  },
+  'PUT /api/user/password': (config) => {
+    const { account, error } = requireMockAccount(config)
+    if (error) return error
+    const { oldPassword = '', newPassword = '' } = safeBody(config)
+    if (oldPassword !== account.password) return mockFail(40001, '原密码错误')
+    if (!/^(?=.*[A-Za-z])(?=.*\d).{8,64}$/.test(newPassword)) return mockFail(40001, '新密码需为 8-64 位且包含字母和数字')
+    account.password = newPassword
+    return null
+  },
+  'GET /api/settings': (config) => {
+    const { error } = requireMockAccount(config)
+    return error || settingsView()
+  },
+  'PUT /api/settings': (config) => {
+    const { error } = requireMockAccount(config)
+    if (error) return error
+    const body = safeBody(config)
+    if (['system', 'light', 'dark'].includes(body.theme)) mockSettings.theme = body.theme
+    if (typeof body.active === 'string') mockSettings.active = body.active
+    if (Array.isArray(body.services)) {
+      const previous = mockSettings.services
+      mockSettings.services = body.services.map((service) => {
+        const { key, ...rest } = service
+        const old = previous.find((item) => item.id === service.id)
+        return {
+          ...rest,
+          key: '',
+          mask: key ? `sk-****${String(key).slice(-4)}` : (old?.mask || ''),
+        }
+      })
+    }
+    return settingsView()
+  },
+  'PUT /api/settings/theme': (config) => {
+    const { error } = requireMockAccount(config)
+    if (error) return error
+    const { theme } = safeBody(config)
+    if (!['system', 'light', 'dark'].includes(theme)) return mockFail(40001, '主题无效')
+    mockSettings.theme = theme
+    return settingsView()
+  },
+
+  // 公告 / 知识库（只读）
+  'GET /api/announcements': () => mockAnnouncements.filter((item) => item.status),
+  'GET /api/admin/announcements': (config) => {
+    const { error } = requireMockAdmin(config)
+    return error || mockAnnouncements
+  },
+  'GET /api/knowledge': () => mockKnowledge.filter((item) => item.status),
+  'GET /api/admin/knowledge': (config) => {
+    const { error } = requireMockAdmin(config)
+    return error || mockKnowledge
+  },
   'POST /api/upload/image': () => ({ url: '/uploads/mock/demo.png', fileId: 1 }),
   'POST /api/assistant/actions/1/confirm': () => ({ actionId: 1, status: 'EXECUTED' }),
   'POST /api/assistant/actions/1/reject': () => ({ actionId: 1, status: 'REJECTED' }),
@@ -141,8 +322,12 @@ export function mockAdapter(config) {
   const handler = exact || matched.handler
   return async () => {
     await delay(200)
+    const result = handler(config, url)
+    const body = result?.__mockError
+      ? { code: result.__mockError.code, message: result.__mockError.message, data: null }
+      : { code: 0, message: 'ok', data: result }
     return {
-      data: { code: 0, message: 'ok', data: handler(config, url) },
+      data: body,
       status: 200,
       statusText: 'OK',
       headers: {},
