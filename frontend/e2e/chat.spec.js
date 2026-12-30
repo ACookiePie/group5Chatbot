@@ -366,3 +366,58 @@ test('确认提案执行失败时卡片更新为执行失败并展示错误信�
   await expect(card.getByRole('button', { name: '确认执行' })).toHaveCount(0)
   await expect(page.locator('.chat-proposal-result')).toContainText('预约时间冲突')
 })
+
+async function useHangingChatStream(page, frames) {
+  await page.evaluate((body) => {
+    const original = window.fetch
+    window.fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = (init?.method || 'GET').toUpperCase()
+      if (method === 'POST' && url.includes('/api/sessions/1/chat')) {
+        const encoder = new TextEncoder()
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode(body))
+          },
+        })
+        return Promise.resolve(new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+        }))
+      }
+      return original(input, init)
+    }
+  }, sse(frames))
+}
+
+async function expectComposerIdle(page) {
+  await expect(page.locator('.chat-composer button[aria-label="停止生成"]')).toHaveCount(0)
+  await expect(page.locator('.chat-composer button[aria-label="发送"]')).toBeVisible()
+  await expect(page.locator('.chat-composer textarea')).toBeEnabled()
+}
+
+test('收到 done 后即使连接未关闭也立即结束生成态', async ({ page }) => {
+  await openChat(page)
+  await useHangingChatStream(page, [
+    { event: 'start', data: { messageId: 99, userMessageId: 77, sessionId: 1, model: 'qwen-plus' } },
+    { event: 'delta', data: { content: '流式文本' } },
+    { event: 'done', data: { messageId: 99, status: 'success', model: 'qwen-plus', promptTokens: 1, completionTokens: 2, latencyMs: 5, refused: false, content: '最终落库内容' } },
+  ])
+  await page.locator('.chat-composer textarea').fill('会成功的问题')
+  await page.locator('.chat-composer button[aria-label="发送"]').click()
+  await expect(page.locator('.chat-message.assistant').last()).toContainText('最终落库内容')
+  await expectComposerIdle(page)
+})
+
+test('收到 error 后即使连接未关闭也立即结束生成态并提示错误', async ({ page }) => {
+  await openChat(page)
+  await useHangingChatStream(page, [
+    { event: 'start', data: { messageId: 99, userMessageId: 77, sessionId: 1, model: 'qwen-plus' } },
+    { event: 'delta', data: { content: '部分回答' } },
+    { event: 'error', data: { code: 50200, message: '模型调用失败，请稍后重试。' } },
+  ])
+  await page.locator('.chat-composer textarea').fill('会失败的问题')
+  await page.locator('.chat-composer button[aria-label="发送"]').click()
+  await expect(page.locator('.chat-message.assistant').last()).toContainText('模型调用失败')
+  await expectComposerIdle(page)
+})

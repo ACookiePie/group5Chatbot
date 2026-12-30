@@ -65,9 +65,27 @@ export async function streamChat(url, body, handlers = {}, signal) {
     handleError(code, message)
     throw new ApiError(code, message)
   }
+  let terminated = false
+  const tracked = { ...handlers }
+  const terminal = (key) => (data) => {
+    terminated = true
+    if (typeof handlers[key] === 'function') {
+      handlers[key](data)
+    }
+  }
+  tracked.onDone = terminal('onDone')
+  tracked.onError = terminal('onError')
+
   const reader = res.body.getReader()
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
+  const stopReading = async () => {
+    try {
+      await reader.cancel()
+    } catch (e) {
+      // ignore cancel failure
+    }
+  }
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
@@ -76,10 +94,15 @@ export async function streamChat(url, body, handlers = {}, signal) {
     while ((idx = buffer.indexOf('\n\n')) >= 0) {
       const frame = buffer.slice(0, idx).replace(/\r/g, '')
       buffer = buffer.slice(idx + 2)
-      parseFrame(frame, handlers)
+      parseFrame(frame, tracked)
+      if (terminated) break
+    }
+    if (terminated) {
+      await stopReading()
+      return
     }
   }
   buffer += decoder.decode()
   const tail = buffer.replace(/\r/g, '').trim()
-  if (tail) parseFrame(tail, handlers)
+  if (tail && !terminated) parseFrame(tail, tracked)
 }
