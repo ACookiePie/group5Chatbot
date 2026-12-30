@@ -42,17 +42,20 @@ const navGroups = computed(() => {
     { path: '/usage', label: '项目用量', icon: DataLine },
     { path: '/settings', label: '偏好设置', icon: Setting },
   ]
-  if (!auth.isAdmin) return [common]
+  if (!auth.isAdmin) return [{ title: '工作台', items: common }]
   return [
-    common,
-    [
-      { path: '/members', label: '会员档案', icon: Collection },
-      { path: '/admin/users', label: '用户管理', icon: User },
-      { path: '/admin/stats', label: '统计概览', icon: DataAnalysis },
-      { path: '/admin/config', label: '平台配置', icon: Setting },
-      { path: '/admin/audit', label: '审计日志', icon: Document },
-      { path: '/admin/rate-limit', label: '限流配置', icon: Timer },
-    ],
+    { title: '工作台', items: common },
+    {
+      title: '管理后台',
+      items: [
+        { path: '/members', label: '会员档案', icon: Collection },
+        { path: '/admin/users', label: '用户管理', icon: User },
+        { path: '/admin/stats', label: '统计概览', icon: DataAnalysis },
+        { path: '/admin/config', label: '平台配置', icon: Setting },
+        { path: '/admin/audit', label: '审计日志', icon: Document },
+        { path: '/admin/rate-limit', label: '限流配置', icon: Timer },
+      ],
+    },
   ]
 })
 
@@ -103,12 +106,12 @@ async function logout() {
         </span>
       </button>
 
-      <div class="app-nav-label">工作台</div>
-      <template v-for="(group, index) in navGroups" :key="index">
+      <template v-for="(group, index) in navGroups" :key="group.title">
         <div v-if="index > 0" class="app-nav-divider" role="separator"></div>
+        <div class="app-nav-label">{{ group.title }}</div>
         <nav class="app-nav-list" :aria-label="index === 0 ? '主导航' : '管理导航'">
           <button
-            v-for="item in group"
+            v-for="item in group.items"
             :key="item.path"
             type="button"
             class="app-nav-item"
@@ -169,15 +172,15 @@ async function logout() {
             <small>会员中心</small>
           </span>
         </button>
-        <div class="app-nav-label">工作台</div>
-        <template v-for="(group, index) in navGroups" :key="index">
+        <template v-for="(group, index) in navGroups" :key="group.title">
           <div v-if="index > 0" class="app-nav-divider" role="separator"></div>
+          <div class="app-nav-label">{{ group.title }}</div>
           <nav
             class="app-nav-list"
             :aria-label="index === 0 ? '移动端主导航' : '移动端管理导航'"
           >
             <button
-              v-for="item in group"
+              v-for="item in group.items"
               :key="item.path"
               type="button"
               class="app-nav-item"

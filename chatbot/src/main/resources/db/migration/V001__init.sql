@@ -46,11 +46,7 @@ CREATE TABLE IF NOT EXISTS user_setting (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT NOT NULL,
   theme VARCHAR(20) NOT NULL DEFAULT 'system',
-  default_model VARCHAR(100) NOT NULL DEFAULT '',
-  api_key_enc VARCHAR(500) NOT NULL DEFAULT '',
-  api_key_mask VARCHAR(100) NOT NULL DEFAULT '',
-  base_url VARCHAR(255) NOT NULL DEFAULT '',
-  ai_services JSON NULL COMMENT '个人AI服务与模型高级参数',
+  ai_services JSON NULL COMMENT '个人勾选的平台模型',
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_user (user_id)
@@ -351,10 +347,10 @@ INSERT INTO login_log (user_id, username, ip, result, message, create_time) VALU
 (2, 'test',  '127.0.0.1', 0, '密码错误', DATE_SUB(NOW(), INTERVAL 3 HOUR));
 
 -- 3. 用户设置
-INSERT INTO user_setting (user_id, theme, default_model, api_key_enc, api_key_mask, base_url) VALUES
-(1, 'dark',   'qwen-plus', '', '', ''),
-(2, 'light',  'qwen-plus', '', '', ''),
-(3, 'system', 'qwen-vl-plus', '', '', '');
+INSERT INTO user_setting (user_id, theme, ai_services) VALUES
+(1, 'dark',   NULL),
+(2, 'light',  NULL),
+(3, 'system', NULL);
 
 -- 4. 平台配置
 INSERT INTO platform_config (config_key, config_value, description) VALUES
