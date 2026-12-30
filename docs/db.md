@@ -48,13 +48,15 @@
 
 内置账号：`admin` / `admin123`（管理员）、`test` / `test123`（测试人员）、`wang` / `123456`（店员）。脚本每次执行都会清空整个库并重建这三个账号与全部演示数据。
 
+类型口径：`audit_log.duration_ms` 与 `tool_call_log.duration_ms` 在 `V001__init.sql` 中为 `INT`，而实体 `AuditLogRecord.durationMs`、`ToolCallLog.durationMs` 为 `Long`；当前按 32 位毫秒范围使用，后续统一为 `BIGINT` 或实体改 `Integer` 时需同步迁移脚本与本文。
+
 会员删除规则：`member.deleted = 1`，同时把手机号改为 `D + id`，允许该手机号重新建档。`member.tags` 使用英文逗号分隔存储，接口层使用字符串数组。
 
 认证约定：`sys_user.password` 存 BCrypt 哈希；`pwd_version` 在改密、退出时递增；`status=1` 正常、`0` 停用。`login_log.result=1` 成功、`0` 失败。
 
 登录限流查询使用 `login_log` 的 `idx_login_rate(username, ip, result, create_time)` 索引；不重建数据的已有库执行 `chatbot/src/main/resources/db/upgrade/20261229_login_rate_index.sql` 一次。
 
-标准 MySQL 部署执行 `V001__init.sql`；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，也不在启动时重建表。集成测试使用事务回滚；E2E 会创建并清理可删除的会员等测试数据，但注册产生的测试用户及登录/审计等追加日志可能保留。请连接允许写入的独立测试库并定期重置测试数据。
+标准 MySQL 部署执行 `V001__init.sql`；集成测试/E2E 直接复用 `.env` 的 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 连接 MySQL，不再使用 H2，也不在启动时重建表。集成测试大多通过 `@Transactional` 回滚自身写入，少数非事务用例用 `@AfterEach` 显式清理；启动时若 `token_epoch` 缺失会初始化一次（该写入不回滚），默认重启不再轮换。E2E 会注册真实账号并写入业务数据与日志，只做逻辑删除、不物理清理。请确认连接的是允许写入的独立测试库并定期重置测试数据。
 
 ### 个人模型与用量
 
