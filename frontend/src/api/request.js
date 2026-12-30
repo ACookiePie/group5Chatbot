@@ -37,7 +37,7 @@ function isCredentialRequest(config) {
   return url.startsWith('/auth/login') || url.startsWith('/auth/register')
 }
 
-function handleError(code, message) {
+export function handleError(code, message) {
   if ([40100, 40101, 40102].includes(code)) {
     if (authNotified) return
     authNotified = true

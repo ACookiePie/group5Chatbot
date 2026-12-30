@@ -16,8 +16,8 @@
       请在 {{ proposal.expiresAt }} 前确认，过期自动失效
     </div>
     <div v-if="editable" class="ops">
-      <el-button type="primary" size="small" @click="emit('confirm', proposal.actionId)">确认执行</el-button>
-      <el-button size="small" @click="emit('reject', proposal.actionId)">取消</el-button>
+      <el-button type="primary" size="small" :loading="busy" :disabled="busy" @click="emit('confirm', proposal.actionId)">确认执行</el-button>
+      <el-button size="small" :disabled="busy" @click="emit('reject', proposal.actionId)">取消</el-button>
     </div>
   </el-card>
 </template>
@@ -28,6 +28,7 @@ import { computed } from 'vue'
 const props = defineProps({
   proposal: { type: Object, required: true },
   status: { type: String, default: 'PROPOSED' },
+  busy: { type: Boolean, default: false },
 })
 const emit = defineEmits(['confirm', 'reject'])
 
@@ -41,6 +42,7 @@ const statusText = computed(() => {
     REJECTED: '已取消',
     EXPIRED: '已过期',
     FAILED: '执行失败',
+    PROCESSED: '已处理',
   }
   return map[props.status] || props.status
 })
@@ -53,6 +55,7 @@ const statusType = computed(() => {
     REJECTED: 'info',
     EXPIRED: 'info',
     FAILED: 'danger',
+    PROCESSED: 'info',
   }
   return map[props.status] || 'info'
 })

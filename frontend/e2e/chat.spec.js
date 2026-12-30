@@ -59,7 +59,9 @@ async function openChat(page, handlers = {}) {
     chatBody: null,
     editBody: null,
     confirmCount: 0,
+    rejectCount: 0,
   }
+  const sessionData = { ...session, ...(handlers.session || {}) }
   await page.addInitScript(() => localStorage.setItem('token', 'fixture'))
   await page.route('**/api/**', async (route) => {
     const request = route.request()
@@ -78,8 +80,16 @@ async function openChat(page, handlers = {}) {
     }
     if (method === 'POST' && /^\/api\/assistant\/actions\/\d+\/confirm$/.test(path)) {
       state.confirmCount += 1
+      if (handlers.confirm) return handlers.confirm({ route, state, request })
       return route.fulfill({
         json: { code: 0, data: { actionId: 12, status: 'EXECUTED', resultJson: '{"message":"已执行"}' } },
+      })
+    }
+    if (method === 'POST' && /^\/api\/assistant\/actions\/\d+\/reject$/.test(path)) {
+      state.rejectCount += 1
+      if (handlers.reject) return handlers.reject({ route, state, request })
+      return route.fulfill({
+        json: { code: 0, data: { actionId: 12, status: 'REJECTED', resultJson: null } },
       })
     }
     if (path === '/api/user/me') {
@@ -103,12 +113,13 @@ async function openChat(page, handlers = {}) {
       return route.fulfill({ json: { code: 0, data: { theme: 'system', active: '', services: [] } } })
     }
     if (path === '/api/sessions') {
-      return route.fulfill({ json: { code: 0, data: { list: [session], total: 1, page: 1, size: 50 } } })
+      return route.fulfill({ json: { code: 0, data: { list: [sessionData], total: 1, page: 1, size: 50 } } })
     }
     if (path === '/api/sessions/1') {
-      return route.fulfill({ json: { code: 0, data: session } })
+      return route.fulfill({ json: { code: 0, data: sessionData } })
     }
     if (path === '/api/sessions/1/messages') {
+      if (handlers.messages) return handlers.messages({ route, state, request })
       return route.fulfill({
         json: { code: 0, data: { list: state.messages, total: state.messages.length, page: 1, size: 50 } },
       })
@@ -227,4 +238,131 @@ test('action_proposal 渲染确认卡片并执行确认接口', async ({ page })
   await card.getByRole('button', { name: '确认执行' }).click()
   await expect(card.getByText('已执行')).toBeVisible()
   expect(state.confirmCount).toBe(1)
+})
+
+function proposalFrames() {
+  return [
+    { event: 'start', data: { messageId: 60, userMessageId: 59, sessionId: 1, model: 'qwen-plus' } },
+    { event: 'action_proposal', data: { actionId: 12, actionType: 'CREATE_APPOINTMENT', title: '新增预约', fields: [{ label: '会员', value: '李明' }], expiresAt: '2026-12-30T10:00:00' } },
+    { event: 'delta', data: { content: '已生成预约提案' } },
+    { event: 'done', data: { messageId: 60, status: 'success', model: 'qwen-plus', promptTokens: 5, completionTokens: 5, latencyMs: 20, refused: false, content: '已生成预约提案' } },
+  ]
+}
+
+test('SSE 正常 EOF 未收到终态时标记已停止并重新加载消息', async ({ page }) => {
+  await openChat(page, {
+    chat: ({ route, state }) => {
+      state.messages = [
+        ...state.messages,
+        message(50, 'user', '断流问题'),
+        message(51, 'assistant', '部分回答', { status: 'aborted' }),
+      ]
+      return route.fulfill({
+        status: 200,
+        headers: sseHeaders,
+        body: sse([
+          { event: 'start', data: { messageId: 51, userMessageId: 50, sessionId: 1, model: 'qwen-plus' } },
+          { event: 'delta', data: { content: '部分回答' } },
+        ]),
+      })
+    },
+  })
+  await page.locator('.chat-composer textarea').fill('断流问题')
+  await page.locator('.chat-composer button[aria-label="发送"]').click()
+  await expect(page.locator('.chat-message')).toHaveCount(4)
+  const lastAssistant = page.locator('.chat-message.assistant').last()
+  await expect(lastAssistant).toContainText('已停止生成')
+  await expect(lastAssistant).toContainText('部分回答')
+})
+
+test('SSE 建连前 429 复用统一错误处理并回滚乐观消息', async ({ page }) => {
+  await openChat(page, {
+    chat: ({ route }) => route.fulfill({
+      status: 429,
+      json: { code: 42900, message: '请求过于频繁，请稍后再试' },
+    }),
+  })
+  const input = page.locator('.chat-composer textarea')
+  await input.fill('限流问题')
+  await page.locator('.chat-composer button[aria-label="发送"]').click()
+  await expect(page.locator('.chat-composer-error')).toContainText('请求过于频繁，请稍后再试')
+  await expect(page.locator('.el-message')).toContainText('请求过于频繁，请稍后再试')
+  await expect(page.locator('.chat-message')).toHaveCount(2)
+  await expect(input).toHaveValue('限流问题')
+})
+
+test('历史上翻加载更早消息并去重前插', async ({ page }) => {
+  await openChat(page, {
+    messages: ({ route, request }) => {
+      const pageNumber = Number(new URL(request.url()).searchParams.get('page') || 1)
+      const list = pageNumber === 1
+        ? [message(100, 'user', '最近的问题'), message(101, 'assistant', '最近的回答')]
+        : [
+          message(1, 'user', '更早的问题'),
+          message(2, 'assistant', '更早的回答'),
+          message(100, 'user', '最近的问题'),
+        ]
+      return route.fulfill({
+        json: { code: 0, data: { list, total: 51, page: pageNumber, size: 50 } },
+      })
+    },
+  })
+  const moreButton = page.getByRole('button', { name: '加载更早消息' })
+  await expect(moreButton).toBeVisible()
+  await moreButton.click()
+  await expect(page.locator('.chat-message')).toHaveCount(4)
+  await expect(page.locator('.chat-message').first()).toContainText('更早的问题')
+  await expect(moreButton).toHaveCount(0)
+})
+
+test('归档会话禁用输入、编辑和重新生成', async ({ page }) => {
+  await openChat(page, { session: { archived: 1 } })
+  const input = page.locator('.chat-composer textarea')
+  await expect(input).toBeDisabled()
+  await expect(input).toHaveAttribute('placeholder', /会话已归档/)
+  await expect(page.getByRole('button', { name: '发送' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '编辑重发' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '重新生成' })).toHaveCount(0)
+})
+
+test('确认提案返回 60002 时卡片同步为已处理并禁用按钮', async ({ page }) => {
+  await openChat(page, {
+    chat: ({ route }) => route.fulfill({
+      status: 200,
+      headers: sseHeaders,
+      body: sse(proposalFrames()),
+    }),
+    confirm: ({ route }) => route.fulfill({
+      status: 409,
+      json: { code: 60002, message: '待确认操作已处理' },
+    }),
+  })
+  await page.locator('.chat-composer textarea').fill('帮我预约')
+  await page.locator('.chat-composer button[aria-label="发送"]').click()
+  const card = page.locator('.action-card')
+  await card.getByRole('button', { name: '确认执行' }).click()
+  await expect(card.getByText('已处理')).toBeVisible()
+  await expect(card.getByRole('button', { name: '确认执行' })).toHaveCount(0)
+  await expect(page.locator('.chat-proposal-result')).toContainText('待确认操作已处理')
+})
+
+test('确认提案执行失败时卡片更新为执行失败并展示错误信息', async ({ page }) => {
+  await openChat(page, {
+    chat: ({ route }) => route.fulfill({
+      status: 200,
+      headers: sseHeaders,
+      body: sse(proposalFrames()),
+    }),
+    confirm: ({ route }) => route.fulfill({
+      status: 400,
+      json: { code: 40001, message: '预约时间冲突' },
+    }),
+  })
+  await page.locator('.chat-composer textarea').fill('帮我预约')
+  await page.locator('.chat-composer button[aria-label="发送"]').click()
+  const card = page.locator('.action-card')
+  await card.getByRole('button', { name: '确认执行' }).click()
+  await expect(card.getByText('执行失败')).toBeVisible()
+  await expect(card.getByRole('button', { name: '确认执行' })).toHaveCount(0)
+  await expect(page.locator('.chat-proposal-result')).toContainText('预约时间冲突')
 })
